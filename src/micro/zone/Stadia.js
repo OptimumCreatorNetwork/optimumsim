@@ -16,6 +16,8 @@ export const Stadia =  {
         mapScanner.addAction( Tile.STADIUM, Stadia.emptyStadiumFound );
         mapScanner.addAction( Tile.FULLSTADIUM, Stadia.fullStadiumFound );
         repairManager.addAction( Tile.STADIUM, 15, 4 );
+        repairManager.addAction( Tile.FULLSTADIUM, 15, 4 );
+        repairManager.addAction( Tile.CHURCH1, 15, 3 );
 
     },
 
@@ -25,7 +27,7 @@ export const Stadia =  {
 
         simData.census.stadiumPop += 1;
 
-        if (map.getTile(x, y).isPowered()) {
+        if (false) {   // Optimum Sim: the full stadium's tile is used for other big buildings
             // Occasionally start the big game
             if (((simData.cityTime + x + y) & 31) === 0) {
                 map.putZone(x, y, Tile.FULLSTADIUM, 4);

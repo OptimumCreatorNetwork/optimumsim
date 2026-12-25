@@ -290,6 +290,7 @@ export class Simulation {
         let census = this.census;
         let fx = this.ordinances.getEffects();
         let indFx = this.industrySpec.getEffects();
+        let more = this.extraEffects ? this.extraEffects() : { edu: 0, health: 0, happy: 0 };   // Optimum Sim
 
         // Count placed park tiles (WOODS2-WOODS5 = tile values 40–43; FOUNTAIN = 840).
         // These tiles have values below the MapScanner skip threshold (Tile.FLOOD = 48),
@@ -312,12 +313,12 @@ export class Simulation {
         let popFactor = census.totalPop > 0 ? Math.min(census.totalPop / 100, 50) : 0;
 
         census.educationLevel = Math.min(
-            Math.floor(educationBase + landValueFactor * 0.3 + popFactor * 0.2 + fx.educationBonus + indFx.educationMod),
+            Math.floor(educationBase + landValueFactor * 0.3 + popFactor * 0.2 + fx.educationBonus + indFx.educationMod + more.edu),
             Micro.EDUCATION_EFFECT_RANGE
         );
 
         // Health: hospitals + ordinances + water supply funding + industry effects
-        let healthBase = census.hospitalPop * 50 + fx.healthBonus + indFx.healthMod;
+        let healthBase = census.hospitalPop * 50 + fx.healthBonus + indFx.healthMod + more.health;
         let effectivePollution = Math.max(0, census.pollutionAverage + fx.pollutionMod + indFx.pollutionMod);
         let pollutionPenalty = effectivePollution * 0.8;
         let crimeHealthPenalty = census.crimeAverage * 0.3;
@@ -333,7 +334,7 @@ export class Simulation {
             0), Micro.HEALTH_EFFECT_RANGE);
 
         // Happiness: composite score (0-100)
-        let happyScore = 50; // baseline
+        let happyScore = 50 + more.happy; // baseline
         happyScore += (this.evaluation.cityScore - 500) * 0.02;  // score factor
         happyScore -= census.crimeAverage * 0.1;                  // crime hurts
         happyScore -= effectivePollution * 0.08;                  // pollution hurts
@@ -469,6 +470,7 @@ export class Simulation {
                     let ordFx = this.ordinances.getEffects();
                     let indFx = this.industrySpec.getEffects();
                     this.budget.collectTax( this.gameLevel, this.census, ordFx.comTaxMod, indFx );
+                    if (this.yearly) this.yearly();   // Optimum Sim: upkeep and buses
                     // Deduct annual ordinance costs from city funds
                     let ordCost = this.ordinances.getAnnualCost();
                     if (ordCost > 0) this.budget.spend(ordCost);
@@ -506,10 +508,10 @@ export class Simulation {
                     }
                 }
             break;
-            case 10: if ((this.simCycle % 5) === 0){ MapUtils.neutraliseRateOfGrowthMap(this.blockMaps);};  MapUtils.neutraliseTrafficMap(this.blockMaps); this.sendMessages(); break;
+            case 10: if ((this.simCycle % 5) === 0){ MapUtils.neutraliseRateOfGrowthMap(this.blockMaps);};  MapUtils.neutraliseTrafficMap(this.blockMaps); if (this.afterTraffic) this.afterTraffic(); this.sendMessages(); break;
             case 11: if ((this.simCycle % Micro.speedPowerScan[speedIndex]) === 0) this.powerManager.doPowerScan(this.census); break;
-            case 12: if ((this.simCycle % Micro.speedPollutionTerrainLandValueScan[speedIndex]) === 0) MapUtils.pollutionTerrainLandValueScan(this.map, this.census, this.blockMaps); break;
-            case 13: if ((this.simCycle % Micro.speedCrimeScan[speedIndex]) === 0) MapUtils.crimeScan(this.census, this.blockMaps); break;
+            case 12: if ((this.simCycle % Micro.speedPollutionTerrainLandValueScan[speedIndex]) === 0) { MapUtils.pollutionTerrainLandValueScan(this.map, this.census, this.blockMaps); if (this.afterLand) this.afterLand(); } break;
+            case 13: if ((this.simCycle % Micro.speedCrimeScan[speedIndex]) === 0) { MapUtils.crimeScan(this.census, this.blockMaps); if (this.afterCrime) this.afterCrime(); } break;
             case 14: if ((this.simCycle % Micro.speedPopulationDensityScan[speedIndex]) === 0) MapUtils.populationDensityScan(this.map, this.blockMaps); break;
             case 15:
                 if ((this.simCycle % Micro.speedFireAnalysis[speedIndex]) === 0) MapUtils.fireAnalysis(this.blockMaps);
@@ -524,7 +526,7 @@ export class Simulation {
 
         this.checkGrowth();
         let totalZonePop = this.census.resZonePop + this.census.comZonePop + this.census.indZonePop;
-        let powerPop = this.census.nuclearPowerPop + this.census.coalPowerPop;
+        let powerPop = this.census.nuclearPowerPop + this.census.coalPowerPop + this.census.extraPower;
         switch (this.cityTime & 63) {
             case 1: if (Math.floor(totalZonePop / 4) >= this.census.resZonePop) this.messageManager.sendMessage(Messages.NEED_MORE_RESIDENTIAL); break;
             case 5: if (Math.floor(totalZonePop / 8) >= this.census.comZonePop) this.messageManager.sendMessage(Messages.NEED_MORE_COMMERCIAL); break;

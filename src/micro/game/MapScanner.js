@@ -51,6 +51,9 @@ export class MapScanner {
                     else { simData.census.unpoweredZoneCount += 1; this._map.powered({ v:2, id:id })/*this._map.powerData[id] = 2;*/ }
                 }
 
+                // Optimum Sim: the buildings it adds are looked after in city.js
+                if ( tile.isZone() && simData.extraFound && simData.extraFound( x, y ) ) continue;
+
                 i = this._actions.length;
                 while(i--){
 

@@ -12,7 +12,7 @@
    - postMessage from the page around the game: { type: 'optimum-sim', gift: {…} } or { type: 'optimum-sim', action: 'fire', by, count }
    Part of Optimum Sim, GPL-3. */
 import { play } from './sound.js';
-const G = window, now = () => performance.now(), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), money = (n) => '$' + Math.round(n).toLocaleString('en-US');
+const G = window, now = () => performance.now(), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), money = (n) => '£' + Math.round(n).toLocaleString('en-US');
 let game = null; const city = () => game.city;
 const times = (n, f) => { let at = null; for (let i = 0; i < Math.min(n, 10); i++) at = f() || at; return at; };
 const RANDOM = ['fire', 'tornado', 'monster', 'quake', 'flood', 'crash', 'meteor'];
@@ -40,7 +40,7 @@ export const ACTIONS = {
   rescue: { group: 'Help', name: 'Emergency rescue', icon: '🚒', what: 'Puts out fires, dries floods, clears radiation, and sends monsters and tornadoes away.', say: 'rescued the city', run: () => { const at = city().rescue(); if (at) play('good'); return at; } },
   cleanUp: { group: 'Help', name: 'Clear the rubble', icon: '🧹', what: 'Clears all the rubble for free.', say: 'cleared the rubble', run: () => city().cleanUp() },
   grow: { group: 'Help', name: 'Building boom', icon: '🏗️', what: 'Homes, shops and factories grow a size.', say: 'started a building boom', amount: 6, unit: 'buildings', run: (o) => { const at = city().grow(clamp(o.amount, 1, 200) * o.n); if (at) { play('good'); game.view.fx.sparkle(at.x + 0.5, at.y + 0.5); } return at; } },
-  freeBuilding: { group: 'Help', name: 'Free building', icon: '🎁', what: 'A park, police station, fire station, hospital or school, for free.', say: 'gave a free building', run: (o) => times(o.n, () => { const id = ['police', 'fire', 'hospital', 'school', 'park'][Math.floor(Math.random() * 5)], at = city().gift(id); if (at) { o.say = `gave a free ${{ police: 'police station', fire: 'fire station', hospital: 'hospital', school: 'school', park: 'park' }[id]}`; play('good'); game.view.fx.sparkle(at.x + 0.5, at.y + 0.5); } return at; }) },
+  freeBuilding: { group: 'Help', name: 'Free building', icon: '🎁', what: 'Something useful for free: a park, police, a school, a cinema, a café and more.', say: 'gave a free building', run: (o) => times(o.n, () => { const F = { police: 'police station', fire: 'fire station', hospital: 'hospital', school: 'school', park: 'park', cinema: 'cinema', cafe: 'café', restaurant: 'restaurant', pub: 'pub', library: 'library', garden: 'garden', museum: 'museum', pool: 'swimming pool', supermarket: 'supermarket' }, L = Object.keys(F), id = L[Math.floor(Math.random() * L.length)], at = city().gift(id); if (at) { o.say = `gave a free ${F[id]}`; play('good'); game.view.fx.sparkle(at.x + 0.5, at.y + 0.5); } return at; }) },
   fireworks: { group: 'Help', name: 'Fireworks', icon: '🎆', what: 'Just for fun: fireworks over the city.', say: 'set off fireworks', run: (o) => { game.fireworks(8 * Math.min(o.n, 10)); return true; } },
 };
 
@@ -159,7 +159,7 @@ export function open() {
     const kind = el('select', { onchange() { r.by = this.value; if (this.value === 'coins') { r.gift = ''; r.coins = r.coins || 100; } else r.coins = 0; save(); draw(); } }, new Option('This gift', 'gift', false, !byCoins), new Option('Coins or more', 'coins', false, byCoins)); kind.setAttribute('aria-label', 'When');
     when.append(kind, val);
     const act = el('select', { onchange() { r.action = this.value; r.amount = ACTIONS[r.action].amount || 0; save(); draw(); } }, ...[...new Set(Object.values(ACTIONS).map(a => a.group))].map(g => { const o = el('optgroup', { label: g }); for (const [id, a] of Object.entries(ACTIONS)) if (a.group === g) o.append(new Option(a.icon + ' ' + a.name, id, false, r.action === id)); return o; })); act.setAttribute('aria-label', 'What it does'); const A = ACTIONS[r.action]; act.title = A.what; const what = el('div', { className: 'what' }, act);
-    if (A.amount) { const box = el('input', { type: 'number', min: 1, value: r.amount || A.amount, oninput() { r.amount = Math.max(1, Math.round(+this.value) || A.amount); save(); } }); box.setAttribute('aria-label', A.unit || 'Amount'); what.append(el('span', { className: 'amt' }, A.unit ? '' : '$', box, A.unit || '')); }
+    if (A.amount) { const box = el('input', { type: 'number', min: 1, value: r.amount || A.amount, oninput() { r.amount = Math.max(1, Math.round(+this.value) || A.amount); save(); } }); box.setAttribute('aria-label', A.unit || 'Amount'); what.append(el('span', { className: 'amt' }, A.unit ? '' : '£', box, A.unit || '')); }
     const on = el('input', { type: 'checkbox', checked: r.on, onchange() { r.on = this.checked; save(); } }); on.setAttribute('aria-label', 'On');
     row.append(on, what, when, el('button', { textContent: 'Test', onclick() { if (!game.playing()) return note('Start a city first, then test.'); close(); action(r.action, { by: 'Test', gift: r.gift, amount: r.amount }); } }), el('button', { textContent: '✕', title: 'Remove', onclick() { cfg.rules.splice(i, 1); save(); draw(); } }));
     return row;
@@ -168,7 +168,7 @@ export function open() {
   const check = (key, title, small, then) => el('label', {}, el('input', { type: 'checkbox', checked: cfg[key], onchange() { cfg[key] = this.checked; save(); then && then(); } }), el('span', {}, title, el('small', { textContent: small })));
   const box = el('div', {}, el('h2', { textContent: 'Gift actions' }), el('p', { textContent: 'Choose what your viewers\' gifts do to the city.' }),
     check('studio', 'Use gifts from Optimum Creator Studio', 'Creator Studio must be open on this computer and connected to your LIVE. Your browser may ask to allow access to apps on this device: choose Allow.', () => { port = 7477; misses = 0; connect(); help(); }), el('span', { className: 'st' }), el('div', { className: 'why' }),
-    check('banner', 'Show who sent it', 'A short message each time a gift does something.'), check('look', 'Move the view to where it happens', 'So everyone sees it.'), check('keep', 'Leave me at least $1,000', 'When this is off, gifts can take all your money.'),
+    check('banner', 'Show who sent it', 'A short message each time a gift does something.'), check('look', 'Move the view to where it happens', 'So everyone sees it.'), check('keep', 'Leave me at least £1,000', 'When this is off, gifts can take all your money.'),
     rows, msg, el('datalist', { id: 'os-gifts' }),
     el('div', { className: 'foot' }, el('span', {}, el('button', { textContent: '+ Add another', onclick() { cfg.rules.push({ on: true, action: 'moneyUp', gift: '', coins: 0, amount: 1000 }); save(); draw(); } })), el('button', { className: 'go', textContent: 'Done', onclick: () => close() })));
   panel = el('div', { className: 'os-p', onpointerdown(e) { if (e.target === panel) close(); } }, box); panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Gift actions');

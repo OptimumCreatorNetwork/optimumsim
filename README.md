@@ -2,14 +2,18 @@
 
 A 3D city builder that runs in the browser, made for LIVE streams: gifts from viewers can pay for the city or knock it down.
 
-It is based on [3d.city](https://github.com/lo-th/3d.city) by lo-th. The city simulation is kept; the 3D view is new and draws every building in code, so the whole game is one page and one script (about 230 KB to download when compressed, instead of 37 MB).
+It is based on [3d.city](https://github.com/lo-th/3d.city) by lo-th. The city simulation is kept; the 3D view is new and draws every building in code, so the whole game is one page and one script (about 250 KB to download when compressed, instead of 37 MB).
 
 ## Play
 
 - Drag to move, right-drag to turn, wheel to zoom. W A S D or arrows, Q and E.
 - Roads, railways and power lines: drag from where it starts to where it ends. The game finds the way round buildings, crosses roads and rails at right angles, bridges water, re-uses what is there, and shows the price first. Start or end on a building and it joins on at the edge.
-- Homes, shops, factories, parks and the bulldozer: drag to fill an area.
-- The city saves itself in the browser. Settings can save it to a file and open it again.
+- The bar along the bottom has five tabs: Homes, Buildings, Services, Utilities and Transport. Homes, shops, factories, parks and the bulldozer can be dragged to fill an area.
+- Power lines light every building within two squares, so they only need to pass near.
+- Undo (or Ctrl+Z) takes back the last things you built or knocked down.
+- Buses: put stops on roads, then use Bus route and click the stops in order.
+- The city saves itself in the browser. On a website with the Optimum Games plugin (1.1.0 or newer), signed-in players' cities also save to their account, so they can carry on from another computer. Settings can save a city to a file and open it again.
+- Settings has a Realistic buildings switch: bricks, roof tiles and window frames when you zoom in.
 
 ## Gifts
 
@@ -24,7 +28,7 @@ iframe.contentWindow.postMessage({ type: 'optimum-sim', action: 'tornado', by: '
 
 Actions: `disaster` (random), `fire`, `tornado`, `monster`, `quake`, `flood`, `crash`, `meteor`, `meltdown`, `moneyUp`, `moneyDown`, `demolish`, `breakRoad`, `breakWire`, `powerCut`, `rescue`, `cleanUp`, `grow`, `freeBuilding`, `fireworks`.
 
-To add one, add an entry to `ACTIONS` in `src/gifts.js`. It appears in the panel by itself.
+To add a gift action, add an entry to `ACTIONS` in `src/gifts.js`. It appears in the panel by itself.
 
 ## Build
 
@@ -39,8 +43,10 @@ node tests/screens.cjs city.json pictures/   # the finished game in Chrome; need
 | --- | --- |
 | `src/micro` | the city simulation from 3d.city / micropolisJS; changes are marked "Optimum Sim" |
 | `src/city.js` | building, disasters, saving |
+| `src/extras.js` | the added buildings: names, prices and what they do |
 | `src/path.js` | finding the way for roads, rails and power lines |
 | `src/view.js`, `src/models.js` | the 3D view and the buildings |
+| `src/cloud.js` | saving to the player's account |
 | `src/gifts.js` | gift actions |
 | `src/main.js`, `src/index.html` | buttons and controls |
 

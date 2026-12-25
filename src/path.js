@@ -19,6 +19,7 @@ const cross = { // the way the new line must run to cross this tile
 };
 const PRICE = { road: 10, rail: 20, wire: 5 }, BRIDGE = { road: 50, rail: 100, wire: 25 };
 const water = (v) => v >= T.WATER_LOW && v <= T.WATER_HIGH;
+const SOURCE = new Set([T.POWERPLANT, T.NUCLEAR, 'wind', 'solar']);
 const LAND = 1, HAVE = 2, CROSS = 3, WATER = 4;
 
 export function route(city, id, ax, ay, bx, by) {
@@ -41,6 +42,8 @@ export function route(city, id, ax, ay, bx, by) {
   // A power line may also start or end on the road between two buildings, if it runs straight away from the building.
   const ends = (x, y) => {
     const z = city.zoneAt(x, y), out = [], ok = (a, b, ax) => { if (!inb(a, b)) return false; const k = kind[at(a, b)]; return k === LAND || k === HAVE || (wires && k === CROSS && axis[at(a, b)] === ax); };
+    // a power line that starts or ends at a building only has to come within two squares of it, except at a power station
+    if (z && wires && !SOURCE.has(z.extra || z.value)) { for (let b = z.y - 2; b < z.y + z.size + 2; b++) for (let a = z.x - 2; a < z.x + z.size + 2; a++) if (inb(a, b) && (kind[at(a, b)] === LAND || kind[at(a, b)] === HAVE)) out.push(at(a, b)); if (out.length) return out; }
     if (z) { for (let k = 0; k < z.size; k++) for (const [a, b, ax] of [[z.x + k, z.y - 1, 0], [z.x + k, z.y + z.size, 0], [z.x - 1, z.y + k, 1], [z.x + z.size, z.y + k, 1]]) if (ok(a, b, ax)) out.push(at(a, b)); }
     else if (inb(x, y)) { const i = at(x, y); if (kind[i] === LAND || kind[i] === HAVE) out.push(i); else for (let r = 1; r < 6 && !out.length; r++) for (let j = -r; j <= r; j++) for (let k = -r; k <= r; k++) if (Math.max(Math.abs(j), Math.abs(k)) === r && inb(x + k, y + j)) { const t = kind[at(x + k, y + j)]; if (t === LAND || t === HAVE) out.push(at(x + k, y + j)); } }
     return out;

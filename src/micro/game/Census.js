@@ -55,6 +55,7 @@ export class Census {
     }
 
     clearCensus () {
+        this.extraPower = 0;   // Optimum Sim: wind and solar
 
         this.poweredZoneCount = 0;
         this.unpoweredZoneCount = 0;

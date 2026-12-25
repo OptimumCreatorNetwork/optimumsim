@@ -1,10 +1,11 @@
 // The 3D view. The map is drawn in blocks of 16 x 16 tiles, each one mesh, rebuilt only when something in it changes.
 import { AmbientLight, BufferAttribute, BufferGeometry, Color, DirectionalLight, DynamicDrawUsage, Group, HemisphereLight, IcosahedronGeometry, InstancedMesh, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Points, PointsMaterial, CanvasTexture, Raycaster, Scene, ShaderMaterial, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, Plane, Matrix4, Quaternion } from 'three';
-import { Tile, isWet, isWater, isBridge, zoneSize, describe, isEmptyZone, BUILD } from './city.js';
+import { Tile, isWet, isWater, isBridge, zoneSize, describe, isEmptyZone, BUILD, BUS_COLOURS } from './city.js';
 import { ZoneUtils } from './micro/Tile.js';
 import { own } from './path.js';
-import { Builder, building, houseTile, lotSign, shade, rng, plane, TURN } from './models.js';
+import { Builder, building, houseTile, lotSign, shade, rng, plane, bus, busStop, SIGNS } from './models.js';
 
+const EXN = Object.fromEntries(Object.keys(BUILD).filter(k => BUILD[k].extra).map((k, i) => [k, i + 1])), SOURCES = new Set([Tile.POWERPLANT, Tile.NUCLEAR, 'wind', 'solar']);
 const CH = 16, DX = [0, 1, 0, -1], DZ = [-1, 0, 1, 0];
 const hash = (x, y, k = 0) => { let h = Math.imul(x + 17, 374761393) ^ Math.imul(y + 31, 668265263) ^ Math.imul(k + 7, 1274126177); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const smooth = (x, y, s) => { x /= s; y /= s; const a = Math.floor(x), b = Math.floor(y), u = x - a, v = y - b, e = (t) => t * t * (3 - 2 * t), U = e(u), V = e(v); return (hash(a, b, 3) * (1 - U) + hash(a + 1, b, 3) * U) * (1 - V) + (hash(a, b + 1, 3) * (1 - U) + hash(a + 1, b + 1, 3) * U) * V; };
@@ -17,7 +18,7 @@ export class View {
     this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = PCFShadowMap; this.renderer.shadowMap.autoUpdate = false;
     this.scene = new Scene(); this.camera = new PerspectiveCamera(32, 1, 1, 420);
     this.cam = { x: 64, z: 64, yaw: 0.7, pitch: 0.86, dist: 46 }; this.to = { ...this.cam }; this.shake = 0;
-    this.u = { night: { value: 0 }, snow: { value: 0 }, autumn: { value: 0 }, time: { value: 0 } };
+    this.u = { night: { value: 0 }, snow: { value: 0 }, autumn: { value: 0 }, real: { value: 1 }, signs: { value: signPicture() }, time: { value: 0 } };
     this.sun = new DirectionalLight(0xfff1d8, 2.6); this.sun.castShadow = true; const sh = this.sun.shadow; sh.mapSize.set(2048, 2048); sh.bias = -0.0006; sh.normalBias = 0.03; this.sky = new HemisphereLight(0xcfe6ff, 0x7d8a5a, 1.5); this.amb = new AmbientLight(0xffffff, 0.25);
     this.scene.add(this.sun, this.sun.target, this.sky, this.amb);
     this.mat = this.cityMaterial(); this.ground = new Group(); this.scene.add(this.ground); this.things = new Group(); this.scene.add(this.things);
@@ -27,12 +28,35 @@ export class View {
   cityMaterial() {
     const m = new MeshLambertMaterial({ color: 0xffffff }), u = this.u;
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { uNight: u.night, uSnow: u.snow, uAutumn: u.autumn });
+      Object.assign(s.uniforms, { uReal: u.real, uSigns: u.signs, uNight: u.night, uSnow: u.snow, uAutumn: u.autumn });
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 tint; attribute vec4 win; varying vec3 vTint; varying vec4 vWin; varying vec3 vUpN; varying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvTint = pow(tint, vec3(2.2)); vWin = win; vUpN = normal; vAt = position;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-uniform float uNight, uSnow, uAutumn; varying vec3 vTint; varying vec4 vWin; varying vec3 vUpN; varying vec3 vAt;
+uniform float uNight, uSnow, uAutumn, uReal; uniform sampler2D uSigns; varying vec3 vTint; varying vec4 vWin; varying vec3 vUpN; varying vec3 vAt;
+float vn(vec2 q){ vec2 i = floor(q), f = fract(q); f = f * f * (3. - 2. * f); vec2 e = vec2(1., 0.); float a = fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5), b = fract(sin(dot(i + e, vec2(127.1, 311.7))) * 43758.5), c = fract(sin(dot(i + e.yx, vec2(127.1, 311.7))) * 43758.5), d = fract(sin(dot(i + 1., vec2(127.1, 311.7))) * 43758.5); return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }`)
-        .replace('#include <color_fragment>', `vec3 tintC = vTint; vec3 glowC = vTint * vWin.w * (0.25 + 1.5 * uNight);
+        .replace('#include <color_fragment>', `vec3 tintC = vTint; float baseGlow = vWin.w;
+vec3 nn = normalize(vUpN); float wall = 1. - smoothstep(.2, .35, abs(nn.y));
+// ---- the realistic look: brick, render, roof tiles, paving and grass, drawn only as finely as the screen can show
+if (uReal > .5 && vWin.z < 8.5 && baseGlow < .3) {
+  vec2 w2 = abs(nn.x) > abs(nn.z) ? vec2(vAt.z, vAt.y) : vec2(vAt.x, vAt.y); float lum = dot(tintC, vec3(.3, .6, .1)); tintC = mix(vec3(lum), tintC, .82);
+  float px = max(length(dFdx(vAt)), length(dFdy(vAt)));
+  if (wall > .5) {
+    float warm = smoothstep(1.5, 2.3, vTint.r / max(vTint.b, .02)) * step(.03, lum) * step(.12, vTint.g / max(vTint.r, .01)) * step(vTint.r, vTint.b * 11.); vec2 q = w2 * vec2(17., 40.); q.x += .5 * mod(floor(q.y), 2.); vec2 bf = fract(q), ba = max(fwidth(q), vec2(.001)); float near = 1. - smoothstep(.25, .75, max(ba.x, ba.y));
+    float mortar = 1. - smoothstep(.05, .05 + ba.x, bf.x) * smoothstep(.1, .1 + ba.y, bf.y); float each = .82 + .36 * h21(floor(q));
+    tintC = mix(tintC, mix(tintC * each, vec3(.52, .49, .44), mortar * .75), warm * near);
+    tintC *= 1. + (1. - warm) * (vn(w2 * vec2(9., 26.)) - .5) * .13; tintC *= .93 + .14 * vn(w2 * 3.3);
+    tintC *= .72 + .28 * smoothstep(-.02, .13, vAt.y);                       // dirt and shade where a wall meets the ground
+  } else if (nn.y < .97) {
+    float down = abs(nn.x) > abs(nn.z) ? vAt.z : vAt.x; vec2 q = vec2(down * 15., vAt.y * 26.); q.x += .5 * mod(floor(q.y), 2.); vec2 bf = fract(q), ba = max(fwidth(q), vec2(.001)); float near = 1. - smoothstep(.25, .8, max(ba.x, ba.y));
+    tintC = mix(tintC, tintC * (.72 + .42 * bf.y) * (.86 + .28 * h21(floor(q))) * (.75 + .25 * smoothstep(.0, .1, bf.x)), near);
+  } else {
+    float green = smoothstep(1.25, 1.7, vTint.g / max(vTint.r, .01)) + smoothstep(1.9, 2.6, vTint.g / max(vTint.b, .01)) * step(vTint.r, vTint.g * 1.02); green = clamp(green, 0., 1.); vec2 g = vAt.xz; float fine = 1. - smoothstep(.012, .05, px);
+    tintC *= mix(1., .76 + .48 * vn(g * 46.), green * fine); tintC *= mix(1., .86 + .28 * vn(g * 2.7), green); tintC = mix(tintC, tintC * vec3(1.1, .97, .78), green * smoothstep(.55, .9, vn(g * .9)) * .55);
+    float grit = (1. - green) * fine; tintC *= 1. + grit * (vn(g * 70.) - .5) * .28; tintC *= 1. - (1. - green) * .16 * smoothstep(.5, .85, vn(g * 5.));
+    float pave = (1. - green) * smoothstep(.45, .6, lum) * step(vAt.y, .05); vec2 pq = g * 8., pf = fract(pq), pa = max(fwidth(pq), vec2(.001)); tintC *= 1. - pave * (1. - smoothstep(.3, .8, max(pa.x, pa.y))) * .22 * (1. - smoothstep(.03, .03 + pa.x, pf.x) * smoothstep(.03, .03 + pa.y, pf.y));
+  }
+}
+vec3 glowC = vTint * vWin.w * (0.25 + 1.5 * uNight);
 float st = floor(vWin.z + 0.001), sd = floor(fract(vWin.z) * 255. + .5) / 255.;
 if (st > 0.5 && st < 8.5) {
   vec2 cell = floor(vWin.xy), f = fract(vWin.xy), aa = max(fwidth(vWin.xy), vec2(0.001));
@@ -40,11 +64,20 @@ if (st > 0.5 && st < 8.5) {
   vec2 a = smoothstep(r.xz - aa, r.xz + aa, f) * (1. - smoothstep(r.yw - aa, r.yw + aa, f));
   float w = a.x * a.y, area = (r.y - r.x) * (r.w - r.z), far = smoothstep(.3, .8, max(aa.x, aa.y)); w = mix(w, area, far);
   float h = h21(cell + sd * 91.7), lit = step(st > 4.5 ? .5 : .42, h); lit = mix(lit, .55, far);
-  vec3 glass = mix(vec3(.05, .09, .15), vec3(.22, .36, .47), h * .7 + (st > 4.5 ? .3 : 0.));
+  vec3 glass = mix(vec3(.05, .09, .15), vec3(.22, .36, .47), h * .7 + (st > 4.5 ? .3 : 0.)); float frame = 0.;
+  if (uReal > .5) { // panes, frames, sills, curtains, and the sky in the glass
+    float near = 1. - smoothstep(.06, .22, max(aa.x, aa.y)); vec2 p = (f - r.xz) / (r.yw - r.xz); vec3 eye = normalize(vAt - cameraPosition); vec3 rf = reflect(eye, nn); float sky = clamp(rf.y * 1.6 + .25, 0., 1.);
+    glass = mix(glass, mix(vec3(.16, .20, .22), vec3(.42, .60, .78), sky) * (1. - .85 * uNight), st > 4.5 ? .62 : .38); glass *= .82 + .3 * vn(vAt.xz * 1.3 + vAt.y * 2.1);
+    float cur = step(.45, h) * (st < 4.5 && st != 2. ? 1. : 0.) * (step(p.x, .2 + .12 * h) + step(.8 - .12 * h, p.x)); glass = mix(glass, mix(vec3(.62, .56, .48), vec3(.5, .3, .28), step(.8, h)), clamp(cur, 0., 1.) * .7 * near);
+    vec2 fw = vec2(.07) + aa / (r.yw - r.xz) * .5; frame = 1. - step(fw.x, p.x) * step(p.x, 1. - fw.x) * step(fw.y, p.y) * step(p.y, 1. - fw.y); if (st < 1.5 || (st > 2.5 && st < 4.5)) frame = max(frame, 1. - step(.035, abs(p.x - .5))); if (st > 2.5 && st < 3.5) frame = max(frame, 1. - step(.035, abs(p.y - .5))); frame *= near;
+    vec3 fc = st > 4.5 || (st > 1.5 && st < 2.5) ? vec3(.12, .13, .15) : vec3(.8, .8, .76); glass = mix(glass, fc, frame);
+    float sill = smoothstep(r.z - .09, r.z - .07, f.y) * step(f.y, r.z) * step(r.x - .04, f.x) * step(f.x, r.y + .04); if (st < 4.5 && st != 2.) tintC = mix(tintC, vec3(.72, .7, .65), sill * near * .85); float under = step(r.z - .2, f.y) * step(f.y, r.z - .09) * step(r.x, f.x) * step(f.x, r.y); if (st < 4.5) tintC *= 1. - .22 * under * near;
+  }
   tintC = mix(tintC, glass, w * .92);
-  if (sd < 0.97) glowC += w * lit * uNight * mix(vec3(1., .62, .26), vec3(.95, .9, .75), h21(cell * 1.7 + sd)) * .95;
+  if (sd < 0.97) glowC += w * lit * (1. - frame * .8) * uNight * mix(vec3(1., .62, .26), vec3(.95, .9, .75), h21(cell * 1.7 + sd)) * .95;
 }
-if (st > 8.5) tintC = mix(tintC, mix(vec3(.75, .28, .05), vec3(.72, .48, .06), sd), uAutumn * .8);
+if (st > 19.5) { float a = texture2D(uSigns, vec2(vWin.x, vWin.y)).a; float col = fract(vWin.z) * 3., edge = step(floor(col), vWin.x * 3.) * step(vWin.x * 3., floor(col) + 1.); a *= edge; vec3 ink = dot(vTint, vec3(.3, .6, .1)) > .5 ? vec3(.06, .04, .1) : vec3(1., .97, .9); tintC = mix(tintC, ink, a); glowC = mix(glowC, ink * vWin.w * (.3 + 1.2 * uNight), a); }
+if (st > 8.5 && st < 19.5) tintC = mix(tintC, mix(vec3(.75, .28, .05), vec3(.72, .48, .06), sd), uAutumn * .8);
 if (uSnow > 0.) { float sn = uSnow * smoothstep(.55, .95, normalize(vUpN).y) * step(-.09, vAt.y) * (.88 + .12 * h21(floor(vAt.xz * 9.))); tintC = mix(tintC, vec3(.86, .9, .96), sn * (vWin.w > 0. ? .1 : .8)); }
 diffuseColor.rgb = tintC;`)
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += glowC;');
@@ -54,7 +87,8 @@ diffuseColor.rgb = tintC;`)
   resize() {
     const w = innerWidth, h = innerHeight; this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, [1, 1.25, 2][this.quality])); this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.fov = w < h ? 44 : 32; this.camera.updateProjectionMatrix();
   }
-  setQuality(q) { this.quality = q; this.renderer.shadowMap.enabled = q > 0; this.sun.castShadow = q > 0; this.mat.needsUpdate = true; this.resize(); this.shadowT = 0; }
+  setReal(on) { this.wantReal = on; this.u.real.value = on && this.quality > 0 ? 1 : 0; }
+  setQuality(q) { this.quality = q; this.renderer.shadowMap.enabled = q > 0; this.sun.castShadow = q > 0; this.mat.needsUpdate = true; this.resize(); this.shadowT = 0; this.setReal(this.wantReal); }
 
   /* ---------- the map ---------- */
   setCity(city) {
@@ -62,7 +96,7 @@ diffuseColor.rgb = tintC;`)
     for (const m of [...this.ground.children]) { m.geometry.dispose(); this.ground.remove(m); } for (const [, s] of this.sprites) this.things.remove(s.mesh); this.sprites.clear();
     this.key = new Int32Array(S * S).fill(-1); this.dirty = new Set(); this.chunks = []; this.smoke = []; this.version = -1; this.fires = []; this.rads = []; this.dark = []; this.fx.clear();
     this.water?.geometry.dispose(); if (this.water) this.scene.remove(this.water, this.skirt); this.water = waterMesh(S, this.u); this.skirt = skirtMesh(S, this.mat); this.scene.add(this.water, this.skirt);
-    if (!this.cars) this.cars = new Cars(this.scene, this.mat); this.cars.reset(city);
+    if (!this.cars) this.cars = new Cars(this.scene, this.mat); this.cars.reset(city); if (!this.buses) this.buses = new Buses(this.scene, this.mat); this.buses.reset();
     this.scan(true); this.flush(999);
   }
   /** see which tiles look different from what is drawn */
@@ -72,6 +106,7 @@ diffuseColor.rgb = tintC;`)
       const v = data[i].getValue(); let k = ZoneUtils.normalizeRoad(v); const zone = data[i].isZone();
       if (v >= Tile.FIRE && v <= Tile.LASTFIRE) { k = Tile.FIRE; this.fires.push(i); } else if (v === Tile.RADTILE) this.rads.push(i); else if (v >= Tile.FLOOD && v <= Tile.LASTFLOOD) k = Tile.FLOOD; else if (isWater(v)) k = Tile.RIVER;
       if (zone) { const p = data[i].isPowered(); k += 2048 + (p ? 4096 : 0); if (!p) this.dark.push(i); }
+      const ex = c.extras.get(i); if (ex && zone) k += (EXN[ex.t] || 0) << 14; else if (c.stops.has(i)) k += 1 << 22;
       if (k !== key[i]) { key[i] = k; const x = i % S, y = (i / S) | 0; this.mark(x, y); }
     }
     this.fx.setDark(this.dark, S, c);
@@ -104,12 +139,15 @@ diffuseColor.rgb = tintC;`)
     // buildings: drawn once, by their centre tile
     const t = this.city.map.data[y * this.S + x];
     if (t.isZone()) {
-      const s = zoneSize(v), d = describe(v), seed = Math.floor(hash(x, y, 7) * 1e9), turn = TURN[d.kind] && d.level ? Math.floor(hash(x, y, 8) * 4) : 0, from = b.w.length; b.at(x - 1, y - 1, turn, s); building(b, d, seed);
-      if (isEmptyZone(v) && !(v === Tile.FREEZ && this.houses(x, y))) lotSign(b, d.kind);
-      if (!t.isPowered()) for (let i = from; i < b.w.length; i += 4) { if (b.w[i + 2] >= 1 && b.w[i + 2] < 9) b.w[i + 2] = Math.floor(b.w[i + 2]) + 0.985; b.w[i + 3] *= 0.15; } // no power, no lights
+      const s = zoneSize(v), d = describe(v, this.city.extra(x, y)?.t), seed = Math.floor(hash(x, y, 7) * 1e9), turn = d.kind === 'airport' || (!d.level && !d.extra && isEmptyZone(v)) ? 0 : this.facing(x - 1, y - 1, s), from = b.w.length; b.at(x - 1, y - 1, turn, s); building(b, d, seed);
+      if (!d.extra && isEmptyZone(v) && !(v === Tile.FREEZ && this.houses(x, y))) lotSign(b, d.kind);
+      if (!t.isPowered()) if (!BUILD[d.kind]?.noPower) for (let i = from; i < b.w.length; i += 4) { if (b.w[i + 2] >= 1 && b.w[i + 2] < 9) b.w[i + 2] = Math.floor(b.w[i + 2]) + 0.985; b.w[i + 3] *= 0.15; } // no power, no lights
     } else if (v >= Tile.LHTHR && v <= Tile.HHTHR) houseTile(b, Math.min(3, Math.floor((v - Tile.LHTHR) / 3)), Math.floor(hash(x, y, 9) * 1e9));
     else if (!this.city.zoneAt(x, y)) { b.flat(0, 0, 1, 1, 0.011, 0xa8a396); if (r < 0.5) this.rubble(b, x, y, 0x9a9488); }
   }
+  /** buildings face the road; where there's a choice, the side the camera usually sees */
+  facing(x, y, s) { let best = 0, n = 0; for (const [r, w] of [[0, 1.3], [3, 1.2], [1, 1], [2, 0.9]]) { let k = 0; for (let i = 0; i < s; i++) for (const d of [0, 1]) { const [a, b] = r === 0 ? [x + i, y + s + d] : r === 1 ? [x - 1 - d, y + i] : r === 2 ? [x + i, y - 1 - d] : [x + s + d, y + i]; if (own.road(this.v(a, b)) >= 0) { k += d ? 0.85 : 1; break; } } if (k * w > n) { n = k * w; best = r; } } return best; }
+  sourceAt(x, y) { const z = this.city.zoneAt(x, y); return z && (z.extra || z.value); }
   houses(x, y) { for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const v = this.v(x + i, y + j); if (v >= Tile.LHTHR && v <= Tile.HHTHR) return true; } return false; }
   rubble(b, x, y, col) { b.flat(0, 0, 1, 1, 0.012, shade(col, 0.85)); for (let i = 0; i < 6; i++) { const a = hash(x, y, 60 + i), c = hash(x, y, 70 + i), s = 0.05 + hash(x, y, 80 + i) * 0.09; b.at(x + a * 0.8, y + c * 0.8); b.lathe(0.1, 0.1, [[s, 0], [s * 0.7, s * 0.9]], 4, shade(col, 0.8 + a * 0.4), { turn: c * 6 }); } b.at(x, y); }
   /** water tiles slope down from the land beside them, so the shore comes out rounded */
@@ -125,6 +163,7 @@ diffuseColor.rgb = tintC;`)
     return out;
   }
   road(b, x, y, wet) {
+    if (this.city.stops && this.city.stops.has(y * this.S + x)) { const q = this.joins('road', x, y); busStop(b, q[0] || q[2] || !(q[1] || q[3]), wet ? 0.066 : 0.022); }
     const j = this.joins('road', x, y), n = j.filter(Boolean).length, A = 0x55585f, K = 0xb9b5aa, L = 0xf3ead0, h = wet ? 0.06 : 0.016, k = h + 0.006, W = 0.11;
     if (wet) { b.box(0, h - 0.09, 0, 1, h - 0.002, 1, 0x9a968e); const ud = own.road(this.v(x, y)) === 0; for (const t of [0.02, 0.92]) ud ? b.box(t, h, 0, t + 0.06, h + 0.09, 1, 0xd8d3c8) : b.box(0, h, t, 1, h + 0.09, t + 0.06, 0xd8d3c8); if ((x + y) % 2 === 0) b.box(0.36, DEEP, 0.36, 0.64, h - 0.08, 0.64, 0x8f8b84); }
     if (n === 2 && !(j[0] && j[2]) && !(j[1] && j[3])) { // a bend: drawn round
@@ -151,7 +190,7 @@ diffuseColor.rgb = tintC;`)
   }
   wire(b, x, y, wet) {
     const j = this.joins('wire', x, y); let on = [0, 1, 2, 3].filter(d => j[d]); const me = own.wire(this.v(x, y));
-    if (on.length < 2) for (let d = 0; d < 4 && on.length < 2; d++) if (!j[d] && (me === 2 || me === (d & 1)) && this.city.zoneAt(x + DX[d], y + DZ[d])) on.push(d); // hook up to a building at the end
+    if (on.length < 2) for (let d = 0; d < 4 && on.length < 2; d++) if (!j[d] && (me === 2 || me === (d & 1)) && SOURCES.has(this.sourceAt(x + DX[d], y + DZ[d]))) on.push(d); // wires go right up to a power station; other buildings only need one nearby
     const E = [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]], H = 0.78, y0 = wet ? DEEP : 0, post = (px, pz, ax, az) => { b.bar([px, y0, pz], [px, H + 0.06, pz], 0.022, 0x7a5c42); b.bar([px - ax * 0.17, H, pz - az * 0.17], [px + ax * 0.17, H, pz + az * 0.17], 0.016, 0x7a5c42); for (const s of [-0.14, 0.14]) b.box(px + ax * s - 0.012, H, pz + az * s - 0.012, px + ax * s + 0.012, H + 0.05, pz + az * s + 0.012, 0xdfe6ea); };
     const cable = (p, q, nx, nz, sag, hq = H, hp = H) => { for (const s of [-0.14, 0.14]) { const N = 3; let last = null; for (let i = 0; i <= N; i++) { const t = i / N, c = [p[0] + (q[0] - p[0]) * t + nx * s, hp + (hq - hp) * t + 0.05 - sag * 4 * t * (1 - t), p[1] + (q[1] - p[1]) * t + nz * s]; if (last) b.bar(last, c, 0.007, 0x2e3238); last = c; } } };
     const crossing = me !== 2, C = [0.5, 0.5];
@@ -176,7 +215,7 @@ diffuseColor.rgb = tintC;`)
     this.u.time.value = now / 1000; this.light(dt);
     if (this.city) {
       this.scanT = (this.scanT || 0) - dt; if (this.scanT <= 0) { this.scanT = 0.12; this.scan(); }
-      this.flush(3); this.moveSprites(dt, now); this.cars.frame(dt, this.city, this.cam); this.effects(dt);
+      this.flush(3); this.moveSprites(dt, now); this.cars.frame(dt, this.city, this.cam); this.buses.frame(dt, this.city); this.effects(dt);
     }
     this.shadowT -= dt; if (this.quality > 0 && this.shadowT <= 0) { this.shadowT = this.quality > 1 ? 0.05 : 0.25; this.renderer.shadowMap.needsUpdate = true; }
     this.renderer.render(this.scene, this.camera);
@@ -220,14 +259,19 @@ diffuseColor.rgb = tintC;`)
     const sun = new DirectionalLight(0xfff1d8, 2.7); sun.position.set(-5, 9, 7); scene.add(sun, new HemisphereLight(0xcfe6ff, 0x7d8a5a, 1.7)); const pr = R.getPixelRatio(), cv = document.createElement('canvas'); cv.width = cv.height = size; const g = cv.getContext('2d'); R.setPixelRatio(1); R.setSize(size, size, false); scene.background = null; R.setClearColor(0, 0); const sm = R.shadowMap.enabled; R.shadowMap.enabled = false;
     for (const id of ids) {
       const b = new Builder(), s = BUILD[id].size || 1; let h = 0.5, w = s;
-      if (BUILD[id].tile !== undefined) { const lv = { residential: 3, commercial: 5, industrial: 3 }[id]; building(b, lv ? { kind: id, level: lv, rich: 2 } : { kind: id }, id === 'commercial' ? 11 : 5); h = { commercial: 3.6, industrial: 1.4, residential: 1.4, coal: 2.4, nuclear: 1.8 }[id] || 1.1; }
-      else { const v = lineTiles(id), fake = Object.create(View.prototype); Object.assign(fake, { S: 4, city: { map: { data: v.map(t => ({ getValue: () => t, isZone: () => false, isPowered: () => true })) }, zoneAt: () => null } }); for (let i = 0; i < 16; i++) if (v[i]) fake.tile(b, i % 4, i >> 2); w = 4; h = id === 'wire' ? 0.8 : 0.2; }
-      const m = new Mesh(toGeometry(b), this.mat); scene.add(m); let d = (w * 1.28 + h * 0.7) * 2.15; if (BUILD[id].tile === undefined) d *= 0.6; cam.position.set(w / 2 + d * 0.52, h * 0.4 + d * 0.62, w / 2 + d * 0.6); cam.lookAt(w / 2, h * 0.38, w / 2); cam.updateMatrixWorld(); R.render(scene, cam); g.clearRect(0, 0, size, size); g.drawImage(R.domElement, 0, 0); out[id] = cv.toDataURL('image/png'); scene.remove(m); m.geometry.dispose();
+      if (BUILD[id].tile !== undefined) { const lv = { residential: 3, commercial: 5, industrial: 3 }[id]; building(b, lv ? { kind: id, level: lv, rich: 2 } : { kind: id, extra: BUILD[id].extra }, id === 'commercial' ? 11 : 5); h = { commercial: 3.6, industrial: 1.4, residential: 1.4, coal: 2.4, nuclear: 1.8, tower: 3.2, skyscraper: 6, office: 6, hotel: 2.8, flats: 1.6, wind: 2.8, watertower: 2.5, university: 2, townhall: 2.2, themepark: 1.8, cinema: 1.7 }[id] || 1.1; }
+      else { const v = lineTiles(id), fake = Object.create(View.prototype); Object.assign(fake, { S: 4, city: { map: { data: v.map(t => ({ getValue: () => t, isZone: () => false, isPowered: () => true })) }, zoneAt: () => null, stops: new Set(id === 'busstop' ? [5] : []) } }); for (let i = 0; i < 16; i++) if (v[i]) fake.tile(b, i % 4, i >> 2); if (id === 'busroute') bus(b, 1.7, 1.6, 0xff2d95); w = 4; h = id === 'wire' ? 0.8 : 0.2; }
+      const m = new Mesh(toGeometry(b), this.mat); scene.add(m); let d = (w * 1.28 + h * 0.7) * 2.15; if (BUILD[id].tile === undefined) d *= id[0] === 'b' ? 0.42 : 0.6; cam.position.set(w / 2 + d * 0.52, h * 0.4 + d * 0.62, w / 2 + d * 0.6); cam.lookAt(w / 2, h * 0.38, w / 2); cam.updateMatrixWorld(); R.render(scene, cam); g.clearRect(0, 0, size, size); g.drawImage(R.domElement, 0, 0); out[id] = cv.toDataURL('image/png'); scene.remove(m); m.geometry.dispose();
     }
     R.setPixelRatio(pr); R.shadowMap.enabled = sm; this.u.night.value = night; this.u.snow.value = snow; this.mat.needsUpdate = true; this.resize(); return out;
   }
 }
-function lineTiles(id) { const a = new Array(16).fill(0), v = { road: 66, wire: 210, rail: 226, park: 41 }[id]; for (const i of id === 'park' ? [5, 6, 9, 10] : [12, 8, 9, 5, 6, 2, 3]) a[i] = id === 'wire' || id === 'rail' || id === 'road' ? v + 6 : v; if (id === 'park') a[6] = Tile.FOUNTAIN; return a; }
+function signPicture() {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 512; const g = c.getContext('2d'), t = new CanvasTexture(c); t.anisotropy = 8;
+  const draw = () => { g.clearRect(0, 0, 1024, 512); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; SIGNS.forEach((s, i) => { let z = 25; const x = (i % 3 + 0.5) * 1024 / 3, y = (Math.floor(i / 3) + 0.53) * 32; do g.font = `700 ${z}px Barlow, sans-serif`; while (g.measureText(s).width > 320 && z-- > 10); g.fillText(s, x, y); }); t.needsUpdate = true; };
+  draw(); if (document.fonts) document.fonts.load('700 25px Barlow').then(draw).catch(() => {}); return t;
+}
+function lineTiles(id) { const a = new Array(16).fill(0), v = { road: 66, wire: 210, rail: 226, park: 41, busstop: 67, busroute: 67 }[id]; if (id[0] === 'b') return a.map((_, i) => i % 4 === 1 ? v : 0); for (const i of id === 'park' ? [5, 6, 9, 10] : [12, 8, 9, 5, 6, 2, 3]) a[i] = id === 'wire' || id === 'rail' || id === 'road' ? v + 6 : v; if (id === 'park') a[6] = Tile.FOUNTAIN; return a; }
 const curve = (p, q, n = 6) => Array.from({ length: n + 1 }, (_, i) => { const t = i / n, a = (1 - t) * (1 - t), b = 2 * t * (1 - t), c = t * t; return [a * p[0] + b * 0.5 + c * q[0], a * p[1] + b * 0.5 + c * q[1]]; });
 export function toGeometry(b) {
   const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(b.p), 3)); const n = new Int8Array(b.n.length); for (let i = 0; i < n.length; i++) n[i] = Math.round(b.n[i] * 127); g.setAttribute('normal', new BufferAttribute(n, 3, true)); const c = new Uint8Array(b.c.length); for (let i = 0; i < c.length; i++) c[i] = b.c[i]; g.setAttribute('tint', new BufferAttribute(c, 3, true)); g.setAttribute('win', new BufferAttribute(new Float32Array(b.w), 4)); g.computeBoundingSphere(); return g;
@@ -265,15 +309,36 @@ class Cars {
     this.t -= dt; if (this.t <= 0) { this.t = 2; const l = this.roads = [], d = city.map.data; let busy = 0; for (let i = 0; i < d.length; i++) { const v = d[i].getValue(); if (v >= Tile.ROADBASE && v <= Tile.LASTROAD) { l.push(i); if (v >= 80) { busy += v >= 144 ? 2 : 1; l.push(i, i); } } } this.want = Math.min(this.n, Math.floor(l.length * 0.4), Math.floor(busy * 1.2 + (city.info.pop || 0) / 160)); }
     while (this.list.length < this.want) { const i = this.roads[Math.floor(Math.random() * this.roads.length)], x = i % city.size, y = (i / city.size) | 0, j = this.joins(city, x, y); if (!j.length) { this.want--; continue; } const out = j[Math.floor(Math.random() * j.length)]; this.list.push({ x, y, from: (out + 2) & 3, out, t: Math.random(), s: 0.8 + Math.random() * 0.7 }); }
     if (this.list.length > this.want) this.list.length = Math.max(this.want, this.list.length - 2);
-    const E = [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]], m = this.mesh, d = this.d, stop = city.speed === 0; let n = 0;
+    const m = this.mesh, d = this.d, stop = city.speed === 0; let n = 0;
     for (let i = this.list.length - 1; i >= 0; i--) {
       const c = this.list[i]; if (!stop) c.t += dt * c.s; if (c.t >= 1) { c.t -= 1; c.x += DX[c.out]; c.y += DZ[c.out]; c.from = (c.out + 2) & 3; const j = this.joins(city, c.x, c.y); if (!j.length) { this.list.splice(i, 1); continue; } const o = j.filter(k => k !== c.from); c.out = o.length ? o[Math.floor(Math.random() * o.length)] : c.from; }
-      const p = E[c.from], q = E[c.out], t = c.t; let x, z, tx, tz;
-      if (c.from === c.out) { const u = t < 0.5 ? t : 1 - t; x = p[0] + (0.5 - p[0]) * u * 1.6; z = p[1] + (0.5 - p[1]) * u * 1.6; const s = t < 0.5 ? 1 : -1; tx = (0.5 - p[0]) * s; tz = (0.5 - p[1]) * s; }
-      else { const a = (1 - t) * (1 - t), b = 2 * t * (1 - t), e = t * t; x = a * p[0] + b * 0.5 + e * q[0]; z = a * p[1] + b * 0.5 + e * q[1]; tx = 2 * (1 - t) * (0.5 - p[0]) + 2 * t * (q[0] - 0.5); tz = 2 * (1 - t) * (0.5 - p[1]) + 2 * t * (q[1] - 0.5); }
-      const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l; d.position.set(c.x + x - tz * 0.18, isBridge(city.value(c.x, c.y)) ? 0.065 : 0.02, c.y + z + tx * 0.18); d.rotation.y = Math.atan2(-tx, -tz); d.updateMatrix(); m.setMatrixAt(n++, d.matrix);
+      const w = along(c.from, c.out, c.t, 0.18); d.position.set(c.x + w[0], isBridge(city.value(c.x, c.y)) ? 0.065 : 0.02, c.y + w[1]); d.rotation.y = w[2]; d.updateMatrix(); m.setMatrixAt(n++, d.matrix);
     }
     m.count = n; m.instanceMatrix.needsUpdate = true;
+  }
+}
+
+// where something is on a square it drives through: in at one side, out at another, keeping to its side of the road
+const EDGE = [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]];
+function along(from, out, t, lane) {
+  const p = EDGE[from], q = EDGE[out]; let x, z, tx, tz;
+  if (from === out) { const u = t < 0.5 ? t : 1 - t; x = p[0] + (0.5 - p[0]) * u * 1.6; z = p[1] + (0.5 - p[1]) * u * 1.6; const s = t < 0.5 ? 1 : -1; tx = (0.5 - p[0]) * s; tz = (0.5 - p[1]) * s; }
+  else { const a = (1 - t) * (1 - t), b = 2 * t * (1 - t), e = t * t; x = a * p[0] + b * 0.5 + e * q[0]; z = a * p[1] + b * 0.5 + e * q[1]; tx = 2 * (1 - t) * (0.5 - p[0]) + 2 * t * (q[0] - 0.5); tz = 2 * (1 - t) * (0.5 - p[1]) + 2 * t * (q[1] - 0.5); }
+  const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l; return [x - tz * lane, z + tx * lane, Math.atan2(-tx, -tz)];
+}
+/** buses drive the loop of their route and wait at its stops */
+class Buses {
+  constructor(scene, mat) { this.scene = scene; this.geo = BUS_COLOURS.map(c => { const b = new Builder(); bus(b, 0, 0, c); return toGeometry(b); }); this.mat = mat; this.list = []; this.t = 0; }
+  reset() { for (const v of this.list) this.scene.remove(v.mesh); this.list = []; this.k = ''; this.t = 0; }
+  frame(dt, city) {
+    if ((this.t -= dt) <= 0) { this.t = 1; const k = city.routes.map(r => r.id + ':' + r.colour + ':' + (r.path ? r.path.length + ',' + city.busCount(r) : 0) + ':' + r.stops.join()).join('|'); if (k !== this.k) { this.reset(); this.t = 1; this.k = k; for (const r of city.routes) if (r.path) { const n = city.busCount(r); for (let i = 0; i < n; i++) { const m = new Mesh(this.geo[r.colour], this.mat); m.castShadow = true; this.scene.add(m); this.list.push({ mesh: m, r, at: i / n * r.path.length, wait: 0 }); } } } }
+    if (city.speed === 0) dt = 0;
+    for (const b of this.list) {
+      const P = b.r.path; if (!P) { b.mesh.visible = false; continue; } b.mesh.visible = true; const N = P.length; if (b.at >= N) b.at %= N;
+      if (b.wait > 0) b.wait -= dt; else { const was = b.at, i = Math.floor(was); b.at += dt * 1.15; if (P[i].stop && was - i < 0.5 && b.at - i >= 0.5) { b.at = i + 0.5; b.wait = 1.6; } if (b.at >= N) b.at -= N; }
+      const i = Math.floor(b.at), c = P[i], a = P[(i + N - 1) % N], e = P[(i + 1) % N], dir = (p) => p.y < c.y ? 0 : p.x > c.x ? 1 : p.y > c.y ? 2 : 3, w = along(dir(a), dir(e), b.at - i, 0.2);
+      b.mesh.position.set(c.x + w[0], isBridge(city.value(c.x, c.y)) ? 0.05 : 0.005, c.y + w[1]); b.mesh.rotation.y = w[2];
+    }
   }
 }
 
@@ -283,7 +348,7 @@ class Effects {
     const cv = document.createElement('canvas'); cv.width = cv.height = 64; const x = cv.getContext('2d'); x.fillStyle = '#130b33'; x.beginPath(); x.arc(32, 32, 30, 0, 7); x.fill(); x.strokeStyle = '#ffd34a'; x.lineWidth = 3; x.stroke(); x.fillStyle = '#ffd34a'; x.beginPath(); x.moveTo(37, 8); x.lineTo(17, 36); x.lineTo(30, 36); x.lineTo(26, 56); x.lineTo(47, 27); x.lineTo(34, 27); x.fill(); const t = new CanvasTexture(cv); t.colorSpace = SRGBColorSpace; this.dark = new Points(new BufferGeometry(), new PointsMaterial({ map: t, size: 1.1, transparent: true, alphaTest: 0.3, depthTest: false, sizeAttenuation: true })); this.dark.frustumCulled = false; this.dark.renderOrder = 5; this.dark.visible = false; scene.add(this.dark);
   }
   clear() { this.P.length = 0; }
-  setDark(list, S, city) { const k = list.join(); if (k === this.dk) return; this.dk = k; this.dark.visible = list.length > 0; if (!list.length) return; const p = new Float32Array(list.length * 3); list.forEach((i, n) => { const s = zoneSize(city.map.data[i].getValue()); p[n * 3] = i % S - 1 + s / 2; p[n * 3 + 1] = 1.7; p[n * 3 + 2] = (i / S | 0) - 1 + s / 2; }); this.dark.geometry.dispose(); this.dark.geometry = new BufferGeometry(); this.dark.geometry.setAttribute('position', new BufferAttribute(p, 3)); }
+  setDark(list, S, city) { const k = list.join(); if (k === this.dk) return; this.dk = k; this.dark.visible = list.length > 0; if (!list.length) return; list = list.filter(i => { const m = city.extras.get(i); return !(m && BUILD[m.t].noPower); }); this.dark.visible = list.length > 0; if (!list.length) return; const p = new Float32Array(list.length * 3); list.forEach((i, n) => { const s = zoneSize(city.map.data[i].getValue()); p[n * 3] = i % S - 1 + s / 2; p[n * 3 + 1] = 1.7; p[n * 3 + 2] = (i / S | 0) - 1 + s / 2; }); this.dark.geometry.dispose(); this.dark.geometry = new BufferGeometry(); this.dark.geometry.setAttribute('position', new BufferAttribute(p, 3)); }
   add(o) { if (this.P.length < this.max) this.P.push(o); }
   puff(x, y, z, s, col, rise = 0.6) { this.add({ x, y, z, vx: 0.12 + Math.random() * 0.1, vy: rise + Math.random() * 0.2, vz: -0.06 + Math.random() * 0.1, g: 0, s, grow: 1.5, life: 2.2 + Math.random(), age: 0, col, hot: false }); }
   flame(x, y, z) { this.add({ x, y, z, vx: 0, vy: 0.8 + Math.random() * 0.6, vz: 0, g: 0, s: 0.12 + Math.random() * 0.1, grow: -0.6, life: 0.5 + Math.random() * 0.3, age: 0, col: [0xffc93a, 0xff8a1f, 0xff5a1a][Math.floor(Math.random() * 3)], hot: true }); }

@@ -126,132 +126,6 @@ export class Budget {
         this.cityTax = Math.round((this.resTaxRate + this.comTaxRate + this.indTaxRate) / 3);
     }
 
-    // Calculates the best possible outcome in terms of funding the various services
-    // given the player's current funds and tax yield. On entry, roadPercent etc. are
-    // assumed to contain the desired percentage level, and taxFunds should contain the
-    // most recent tax collected. On exit, the *Percent members will be updated with what
-    // we can actually afford to spend. Returns an object containing the amount of cash
-    // that would be spent on each service.
-    _calculateBestPercentages () {
-
-        // How much would we be spending based on current percentages?
-        // Note: the *Budget items are updated every January by collectTax
-        this.roadSpend      = Math.round(this.roadMaintenanceBudget      * this.roadPercent);
-        this.fireSpend      = Math.round(this.fireMaintenanceBudget      * this.firePercent);
-        this.policeSpend    = Math.round(this.policeMaintenanceBudget    * this.policePercent);
-        this.waterSpend     = Math.round(this.waterMaintenanceBudget     * this.waterPercent);
-        this.educationSpend = Math.round(this.educationMaintenanceBudget * this.educationPercent);
-        var total = this.roadSpend + this.fireSpend + this.policeSpend + this.waterSpend + this.educationSpend;
-
-        // If we don't have any services on the map, we can bail early
-        if (total === 0) {
-            this.roadPercent      = 1;
-            this.firePercent      = 1;
-            this.policePercent    = 1;
-            this.waterPercent     = 1;
-            this.educationPercent = 1;
-            return {road: 1, fire: 1, police: 1, water: 1, education: 1};
-        }
-
-        // How much are we actually going to spend?
-        var roadCost      = 0;
-        var fireCost      = 0;
-        var policeCost    = 0;
-        var waterCost     = 0;
-        var educationCost = 0;
-
-        var cashRemaining = this.totalFunds + this.taxFund;
-
-        // Spending priorities: road, fire, police, water, education
-        if (cashRemaining >= this.roadSpend) roadCost = this.roadSpend;
-        else roadCost = cashRemaining;
-        cashRemaining -= roadCost;
-
-        if (cashRemaining >= this.fireSpend) fireCost = this.fireSpend;
-        else fireCost = cashRemaining;
-        cashRemaining -= fireCost;
-
-        if (cashRemaining >= this.policeSpend) policeCost = this.policeSpend;
-        else policeCost = cashRemaining;
-        cashRemaining -= policeCost;
-
-        if (cashRemaining >= this.waterSpend) waterCost = this.waterSpend;
-        else waterCost = cashRemaining;
-        cashRemaining -= waterCost;
-
-        if (cashRemaining >= this.educationSpend) educationCost = this.educationSpend;
-        else educationCost = cashRemaining;
-        cashRemaining -= educationCost;
-
-        if (this.roadMaintenanceBudget > 0)      this.roadPercent      = (roadCost      / this.roadMaintenanceBudget).toPrecision(2)      - 0;
-        else this.roadPercent = 1;
-
-        if (this.fireMaintenanceBudget > 0)      this.firePercent      = (fireCost      / this.fireMaintenanceBudget).toPrecision(2)      - 0;
-        else this.firePercent = 1;
-
-        if (this.policeMaintenanceBudget > 0)    this.policePercent    = (policeCost    / this.policeMaintenanceBudget).toPrecision(2)    - 0;
-        else this.policePercent = 1;
-
-        if (this.waterMaintenanceBudget > 0)     this.waterPercent     = (waterCost     / this.waterMaintenanceBudget).toPrecision(2)     - 0;
-        else this.waterPercent = 1;
-
-        if (this.educationMaintenanceBudget > 0) this.educationPercent = (educationCost / this.educationMaintenanceBudget).toPrecision(2) - 0;
-        else this.educationPercent = 1;
-
-        return { road: roadCost, police: policeCost, fire: fireCost, water: waterCost, education: educationCost };
-    }
-
-    // User initiated budget
-    doBudgetWindow () { //doBudgetMenu
-        return this.doBudgetNow(true);
-    }
-
-    doBudgetNow ( fromWindow ) {
-
-        var costs = this._calculateBestPercentages();
-
-        if (false) {   // Optimum Sim: always automatic
-            this.autoBudget = false;
-            this.awaitingValues = true;
-            EventEmitter.emitEvent(Messages.BUDGET_NEEDED);
-            return;
-        }
-
-        var roadCost      = costs.road;
-        var policeCost    = costs.police;
-        var fireCost      = costs.fire;
-        var waterCost     = costs.water || 0;
-        var educationCost = costs.education || 0;
-        var totalCost = roadCost + policeCost + fireCost + waterCost + educationCost;
-        var cashRemaining = this.totalFunds + this.taxFund - totalCost;
-
-        // Autobudget
-        if ((cashRemaining > 0 && this.autoBudget) || fromWindow) {
-            // Either we were able to fully fund services, or we have just normalised user input. Go ahead and spend.
-            this.awaitingValues = false;
-            this.doBudgetSpend( roadCost, fireCost, policeCost, waterCost, educationCost );
-            return;
-        }
-
-        // Optimum Sim: not enough money. The original stopped the city and asked; during a LIVE it just pays what it can.
-        this.doBudgetSpend( roadCost, fireCost, policeCost, waterCost, educationCost );
-        EventEmitter.emitEvent(Messages.NO_MONEY);
-    }
-
-    doBudgetSpend ( roadValue, fireValue, policeValue, waterValue, educationValue ) {
-
-        this.roadSpend      = roadValue;
-        this.fireSpend      = fireValue;
-        this.policeSpend    = policeValue;
-        this.waterSpend     = waterValue     || 0;
-        this.educationSpend = educationValue || 0;
-        var total = this.roadSpend + this.fireSpend + this.policeSpend + this.waterSpend + this.educationSpend;
-
-        this.spend(-(this.taxFund - total) );
-        this.updateFundEffects();
-
-    }
-
     updateFundEffects () {
         // The caller is assumed to have correctly set the percentage spend
         this.roadSpend      = Math.round(this.roadMaintenanceBudget      * this.roadPercent);
@@ -278,7 +152,6 @@ export class Budget {
 
     collectTax ( gameLevel, census, comTaxMod, indFx ) {
 
-        this.cashFlow = 0;
         // How much would it cost to fully fund every service?
         this.policeMaintenanceBudget = census.policeStationPop * Micro.policeMaintenanceCost;
         this.fireMaintenanceBudget   = census.fireStationPop   * Micro.fireMaintenanceCost;
@@ -295,35 +168,41 @@ export class Budget {
         // comTaxMod (e.g. -0.10 from small business incentive) reduces commercial yield.
         // indFx contains additive tax-rate modifiers from the industry specialization.
         // Residential population is normalised by 8 (one unit ≈ 8 residents) to match Valves.js.
-        // The divisor 120 is a per-capita land-value scaling factor carried over from Micropolis.
         var comMod = (comTaxMod !== undefined) ? comTaxMod : 0;
         var specResMod = indFx ? (indFx.resTaxMod || 0) : 0;
         var specComMod = indFx ? (indFx.comTaxMod || 0) : 0;
         var specIndMod = indFx ? (indFx.indTaxMod || 0) : 0;
 
-        var normalizedResPop = Math.floor(census.resPop / 8);
         var lva = census.landValueAverage;
         // Apply specialization modifiers as additive adjustments to effective tax rates (clamped to 0-20)
         var effectiveResTax = Math.max(0, Math.min(20, this.resTaxRate + specResMod));
         var effectiveComTax = Math.max(0, Math.min(20, Math.round(this.comTaxRate * (1 + comMod)) + specComMod));
         var effectiveIndTax = Math.max(0, Math.min(20, this.indTaxRate + specIndMod));
 
-        var resTaxContrib = Math.floor(normalizedResPop * lva / 120) * effectiveResTax;
-        var comTaxContrib = Math.floor(census.comPop    * lva / 120) * effectiveComTax;
-        var indTaxContrib = Math.floor(census.indPop    * lva / 120) * effectiveIndTax;
-        this.taxFund = Math.floor((resTaxContrib + comTaxContrib + indTaxContrib) * Micro.FLevels[gameLevel]);
+        // Optimum Sim: the original's sum left a city of 18,000 people losing money every year, and rounded small ones down
+        // to nothing. Every home and job now pays something, more where the land is worth more, and nothing is rounded away.
+        var worth = Micro.TAX_YIELD * (0.5 + lva / 120) * Micro.FLevels[gameLevel];
+        this.taxFund = Math.round((census.resPop / 8 * effectiveResTax + census.comPop * effectiveComTax + census.indPop * effectiveIndTax) * worth);
+    }
 
-        if (census.totalPop > 0) {
-            this.cashFlow = this.taxFund - (this.policeMaintenanceBudget + this.fireMaintenanceBudget + this.roadMaintenanceBudget);
-            this.doBudgetNow( false );
-        } else {
-            // We don't want roads etc deteriorating when population hasn't yet been established
-            // (particularly early game)
-            this.roadEffect   = Micro.MAX_ROAD_EFFECT;
-            this.policeEffect = Micro.MAX_POLICESTATION_EFFECT;
-            this.fireEffect   = Micro.MAX_FIRESTATION_EFFECT;
-            this.waterEffect  = Micro.MAX_WATER_EFFECT;
-        }
+    /** Optimum Sim: once a month, a twelfth of the year's taxes comes in and a twelfth of its costs goes out.
+        more: other costs a year, less anything they bring in */
+    month ( gameLevel, census, comTaxMod, indFx, more ) {
+        this.collectTax( gameLevel, census, comTaxMod, indFx );
+        var on = census.totalPop > 0, spend = 0;
+        this.updateFundEffects();
+        this.waterSpend = Math.round(this.waterMaintenanceBudget * this.waterPercent);
+        // nothing wears out, and nothing has to be paid for, until people have moved in
+        if (on) spend = this.roadSpend + this.fireSpend + this.policeSpend + this.waterSpend + this.educationSpend + more;
+        this.yearNet = this.cashFlow = this.taxFund - spend - this.getBondAnnualPayment();
+        this.owed = (this.owed || 0) + this.yearNet / 12;
+        var now = Math.trunc(this.owed); this.owed -= now;
+        if (this.totalFunds + now >= 0) { this.setFunds(this.totalFunds + now); return; }
+        // out of money: pay what there is, and services do that much less until things look up
+        var due = -now, share = Math.max(0, Math.min(1, this.totalFunds / due));
+        for (var k of ['road', 'fire', 'police', 'water', 'education']) this[k + 'Effect'] = Math.floor(this[k + 'Effect'] * share);
+        this.setFunds(0); this.owed = 0;
+        EventEmitter.emitEvent(Messages.NO_MONEY);
     }
 
     setTax ( amount ) {

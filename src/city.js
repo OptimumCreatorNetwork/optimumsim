@@ -147,7 +147,7 @@ export class City {
     s.afterCrime = () => all('crime', bm.crimeRateMap, 0, 250);
     s.afterTraffic = () => { all('traffic', bm.trafficDensityMap, 0, 240); for (const r of this.routes) if (r.path) { const k = Math.min(1, this.passengers(r) / 150) * 22; for (let i = 0; i < r.path.length; i += 2) { const p = r.path[i], v = bm.trafficDensityMap.worldGet(p.x, p.y); if (v) bm.trafficDensityMap.worldSet(p.x, p.y, Math.max(0, Math.round(v - k))); } } };
     s.extraEffects = () => { const o = { edu: 0, health: 0, happy: 0 }; this.eachExtra((e, m, x, y, on) => { if (!on) return; o.edu += e.edu || 0; o.health += e.health || 0; o.happy += (e.happy || 0); }); o.happy = Math.min(25, o.happy) + Math.min(8, this.routes.filter(r => r.path).length * 2); return o; };
-    s.yearly = () => { const y = this.lastExtra = this.yearCosts(); const n = y.upkeep + y.buses - y.fares; if (n > 0) B.spend(Math.min(n, B.totalFunds)); else if (n < 0) B.setFunds(Math.min(MAX_FUNDS, B.totalFunds - n)); };
+s.otherCosts = () => { const y = this.lastExtra = this.yearCosts(); return y.upkeep + y.buses - y.fares; };
   }
   yearCosts() { let upkeep = 0, buses = 0, fares = 0; this.eachExtra((e) => { upkeep += e.upkeep || 0; }); for (const r of this.routes) if (r.path) { buses += BUS_COST * this.busCount(r); fares += Math.round(this.passengers(r) * 0.6); } return { upkeep, buses, fares }; }
 

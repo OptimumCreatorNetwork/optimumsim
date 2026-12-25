@@ -116,6 +116,7 @@ export const Micro = {
     // Budget
     RLevels : [0.7, 0.9, 1.2],
     FLevels : [1.4, 1.2, 0.8],
+    TAX_YIELD : 5,   // Optimum Sim: £ a year for each 1% of tax, per 8 residents or per job
     MAX_ROAD_EFFECT : 32,
     MAX_POLICESTATION_EFFECT : 1000,
     MAX_FIRESTATION_EFFECT : 1000,

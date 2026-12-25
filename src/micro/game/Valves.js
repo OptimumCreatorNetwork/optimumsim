@@ -111,6 +111,15 @@ export class Valves {
         this.comValve = math.clamp(this.comValve + Math.round(comRatio), -Micro.COM_VALVE_RANGE, Micro.COM_VALVE_RANGE);
         this.indValve = math.clamp(this.indValve + Math.round(indRatio), -Micro.IND_VALVE_RANGE, Micro.IND_VALVE_RANGE);
 
+        // Optimum Sim: a new city has no jobs until people come and no people until there are jobs, and could sit empty for
+        // years. Until it has found its feet, there is always some demand, unless taxes are very high.
+        if (budget.cityTax <= 12) {
+            var young = (n, full) => Math.max(0, 1 - n / full);
+            if (young(normalizedResPop, 90) > 0) this.resValve = Math.max(this.resValve, Math.round(1600 * young(normalizedResPop, 90)));
+            if (young(census.comPop, 25) > 0 && normalizedResPop > 1) this.comValve = Math.max(this.comValve, Math.round(1200 * young(census.comPop, 25)));
+            if (young(census.indPop, 25) > 0) this.indValve = Math.max(this.indValve, Math.round(1200 * young(census.indPop, 25)));
+        }
+
         if (this.resCap && this.resValve > 0) this.resValve = 0;
         if (this.comCap && this.comValve > 0) this.comValve = 0;
         if (this.indCap && this.indValve > 0) this.indValve = 0;

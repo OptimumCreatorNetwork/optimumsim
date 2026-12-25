@@ -466,20 +466,11 @@ export class Simulation {
             case 9:
                 if (this.cityTime % Micro.CENSUS_FREQUENCY_10 === 0) this.census.take10Census(this.budget);
                 if (this.cityTime % Micro.CENSUS_FREQUENCY_120 === 0) this.census.take120Census(this.budget);
+                if (this.cityTime % 4 === 0) {   // Optimum Sim: money moves every month
+                    let fx = this.ordinances.getEffects();
+                    this.budget.month( this.gameLevel, this.census, fx.comTaxMod, this.industrySpec.getEffects(), this.ordinances.getAnnualCost() + (this.otherCosts ? this.otherCosts() : 0) );
+                }
                 if (this.cityTime % Micro.TAX_FREQUENCY === 0) {
-                    let ordFx = this.ordinances.getEffects();
-                    let indFx = this.industrySpec.getEffects();
-                    this.budget.collectTax( this.gameLevel, this.census, ordFx.comTaxMod, indFx );
-                    if (this.yearly) this.yearly();   // Optimum Sim: upkeep and buses
-                    // Deduct annual ordinance costs from city funds
-                    let ordCost = this.ordinances.getAnnualCost();
-                    if (ordCost > 0) this.budget.spend(ordCost);
-                    // Deduct annual bond interest payments
-                    let bondPayment = this.budget.getBondAnnualPayment();
-                    if (bondPayment > 0) {
-                        this.budget.spend(bondPayment);
-                        this.messageManager.sendMessage(Messages.BOND_PAYMENT_DUE);
-                    }
                     this.evaluation.cityEvaluation();
                 };
 

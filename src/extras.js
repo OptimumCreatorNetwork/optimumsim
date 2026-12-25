@@ -1,10 +1,12 @@
 // The buildings Optimum Sim adds. To add one: an entry here, a drawing with the same name in models.js, and a place in
 // TABS in main.js. The simulation sees each as one of its own tiles; what makes it special is worked out from this list.
-//   sim: 'homes' (people), 'shops' or 'work' (jobs) or nothing. size 3 or 4. fx: what it does to the squares within r of it.
+//   sim: 'homes' (people), 'shops' or 'work' (jobs) or nothing. size: squares along each side (2 to 6, 8 or 10). fx: what it does to the squares within r of it.
 //   happy, health, edu: city-wide. upkeep: £ a year. power: how many squares it can light (a coal station does 700).
 import { Tile } from './micro/Tile.js';
 const home = (level, rich) => Tile.RZB + (rich * 4 + level - 1) * 9, shop = (level, rich) => Tile.CZB + (rich * 5 + level - 1) * 9;
 export const CIVIC = 960, BIG = 800;
+// buildings of other sizes: the tile at their centre, and the one that fills the rest
+export const SIZED = { 2: 975, 5: 976, 6: 977, 8: 978, 10: 979 }, FILL = 970;
 export const EXTRAS = {
   cottage: { name: 'Cottages', cost: 250, sim: 'homes', people: 10, tile: home(1, 2), area: true, fx: { r: 4, land: 8 }, help: 'Three cosy thatched cottages.' },
   terrace: { name: 'Terraced houses', cost: 450, sim: 'homes', people: 22, tile: home(2, 1), area: true, help: 'Two rows of brick houses.' },
@@ -48,5 +50,29 @@ export const EXTRAS = {
 
   busdepot: { name: 'Bus depot', cost: 1000, tile: CIVIC, upkeep: 40, help: 'Puts one more bus on every route.' },
   station: { name: 'Train station', cost: 1500, tile: CIVIC, happy: 1, upkeep: 50, fx: { r: 9, land: 15, traffic: -45 }, help: 'Fewer cars on the roads nearby.' },
+
+  bungalow: { name: 'Bungalow', cost: 120, size: 2, sim: 'homes', people: 3, area: true, fx: { r: 3, land: 6 }, help: 'A small home for a small gap. 2 by 2.' },
+  estate: { name: 'Housing estate', cost: 2200, size: 5, sim: 'homes', people: 70, fx: { r: 5, land: 10 }, help: 'Two dozen houses round a green. 5 by 5.' },
+  riverside: { name: 'City quarter', cost: 14000, size: 8, sim: 'homes', people: 420, upkeep: 120, fx: { r: 9, land: 25 }, help: 'Tall flats round a park and a lake. 8 by 8.' },
+  cornershop: { name: 'Corner shop', cost: 150, size: 2, sim: 'shops', jobs: 1, happy: 0.2, help: 'Milk, papers and a chat. 2 by 2.' },
+  retailpark: { name: 'Retail park', cost: 5500, size: 5, sim: 'shops', jobs: 26, happy: 1.5, upkeep: 90, help: 'Big stores round a big car park. 5 by 5.' },
+  business: { name: 'Business district', cost: 24000, size: 8, sim: 'shops', jobs: 95, upkeep: 260, fx: { r: 9, land: 25 }, help: 'Five glass towers round a square. 8 by 8.' },
+  warehouse: { name: 'Delivery warehouse', cost: 4500, size: 6, sim: 'work', jobs: 24, upkeep: 60, fx: { r: 5, pollution: 6 }, help: 'Sends out more vans and lorries, and shops do better. 6 by 6.' },
+  carfactory: { name: 'Car factory', cost: 9000, size: 6, sim: 'work', jobs: 48, upkeep: 80, fx: { r: 6, pollution: 25 }, help: 'Lots of jobs in one place. 6 by 6.' },
+  playground: { name: 'Playground', cost: 150, size: 2, happy: 0.4, upkeep: 5, noPower: true, area: true, fx: { r: 4, land: 12 }, help: 'Swings and a slide. 2 by 2.' },
+  bighospital: { name: 'General hospital', cost: 6000, size: 5, health: 60, upkeep: 180, fx: { r: 9, land: 8 }, help: 'With its own helipad. Looks after the whole city. 5 by 5.' },
+  academy: { name: 'Secondary school', cost: 3500, size: 5, edu: 38, happy: 0.5, upkeep: 110, fx: { r: 7, land: 12 }, help: 'Classrooms, a sports hall and a pitch. 5 by 5.' },
+  arena: { name: 'National stadium', cost: 16000, size: 6, sim: 'shops', jobs: 16, happy: 7, upkeep: 260, fx: { r: 10, land: 18 }, help: 'Match day for the whole city. 6 by 6.' },
+  zoo: { name: 'Zoo', cost: 7000, size: 6, sim: 'shops', jobs: 8, happy: 5, edu: 8, upkeep: 170, fx: { r: 9, land: 22 }, help: 'Giraffes, elephants and a penguin pool. 6 by 6.' },
+  golf: { name: 'Golf course', cost: 6000, size: 8, happy: 3, health: 4, upkeep: 90, noPower: true, fx: { r: 10, land: 45, pollution: -20 }, help: 'Makes the land around it worth much more. 8 by 8.' },
+  arcade: { name: 'Gaming arcade', cost: 800, sim: 'shops', jobs: 2, tile: shop(1, 2), happy: 1.5, upkeep: 20, fx: { r: 6, land: 10 }, help: 'Neon, claw machines and high scores.' },
+  dentist: { name: 'Dentist', cost: 350, tile: CIVIC, health: 12, upkeep: 20, help: 'Healthier people with better smiles.' },
+  botanical: { name: 'Botanical gardens', cost: 3800, size: 5, happy: 3, edu: 5, upkeep: 70, fx: { r: 9, land: 34, pollution: -35 }, help: 'Glasshouses, ponds and flower beds. 5 by 5.' },
+  intairport: { name: 'International airport', cost: 32000, size: 10, sim: 'shops', jobs: 40, airport: true, upkeep: 400, fx: { r: 9, pollution: 18 }, help: 'Two runways, with planes landing and taking off. Shops and offices keep growing. 10 by 10.' },
+  carpark: { name: 'Car park', cost: 250, tile: CIVIC, noPower: true, parking: 14, upkeep: 5, fx: { r: 6, traffic: -30 }, help: 'Drivers pay to park, and the roads nearby are quieter.' },
+  multistorey: { name: 'Multi-storey car park', cost: 1800, tile: CIVIC, parking: 90, upkeep: 30, fx: { r: 9, traffic: -60 }, help: 'Five floors of parking. Needs power.' },
+  busstation: { name: 'Bus station', cost: 2600, size: 5, happy: 1.5, upkeep: 70, fx: { r: 10, land: 10, traffic: -50 }, help: 'Buses drive in, wait at a bay and set off again. Adds two buses to every route. 5 by 5.' },
+  dock: { name: 'Container port', cost: 18000, size: 8, sim: 'work', jobs: 60, seaport: true, shore: true, upkeep: 280, fx: { r: 9, pollution: 20 }, help: 'Goes beside water. Ships come in and cranes unload them. Factories keep growing, and more lorries go out. 8 by 8.' },
+  cruise: { name: 'Cruise terminal', cost: 12000, size: 6, sim: 'shops', jobs: 22, happy: 4, shore: true, upkeep: 200, fx: { r: 9, land: 28 }, help: 'Goes beside water. Cruise ships bring visitors who spend money. 6 by 6.' },
 };
-for (const e of Object.values(EXTRAS)) { e.size = e.size || 3; e.extra = true; }
+for (const e of Object.values(EXTRAS)) { e.size = e.size || 3; e.extra = true; if (!e.tile) e.tile = SIZED[e.size]; }

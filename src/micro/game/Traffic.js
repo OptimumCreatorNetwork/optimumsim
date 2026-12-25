@@ -77,6 +77,9 @@ export class Traffic {
 
     findPerimeterRoad ( pos ) {
 
+        // Optimum Sim: buildings of any size
+        if (this.roadBeside) { let r = this.roadBeside(pos.x, pos.y); if (r) { pos.x = r.x; pos.y = r.y; return true; } if (r === null) return false; }
+
         for ( let i = 0; i < 12; i++ ) {
 
             let xx = pos.x + Micro.perimX[i];
@@ -108,6 +111,9 @@ export class Traffic {
 
                 if (dist & 1) this._stack.push( new Position(drivePos) );
                 if (this.driveDone(drivePos, destFn)) return true;
+                // Optimum Sim: motorway exits and metro stations lead on to another one
+                let to = this.hop && this.hop(drivePos.x, drivePos.y);
+                if (to) { drivePos.x = to.x; drivePos.y = to.y; dirLast = Direction.INVALID; dist = Math.max(0, dist - 8); if (this.driveDone(drivePos, destFn)) return true; }
             } else {
                 if (this._stack.length > 0) {
                     this._stack.pop();

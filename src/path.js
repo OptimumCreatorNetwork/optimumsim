@@ -28,7 +28,7 @@ export function route(city, id, ax, ay, bx, by) {
   const kind = new Uint8Array(N), axis = new Uint8Array(N), extra = new Float32Array(N), price = new Uint8Array(N);
   const wires = id === 'wire';
   for (let i = 0; i < N; i++) {
-    const raw = map.tilesData[i], v = ZoneUtils.normalizeRoad(raw); let k = 0, a = 2, c = 0, p = 0;
+    if (city.blocked && city.blocked(i)) continue; const raw = map.tilesData[i], v = ZoneUtils.normalizeRoad(raw); let k = 0, a = 2, c = 0, p = 0;
     const o = own[id](v), cr = cross[id](v);
     if (o >= 0) { k = HAVE; a = o; c = 0.9; }
     else if (cr >= 0) { k = CROSS; a = cr; c = 1.6; p = PRICE[id]; }
@@ -80,6 +80,18 @@ export function route(city, id, ax, ay, bx, by) {
   const tiles = []; let cost = 0;
   for (let s = end; s >= 0; s = prev[s]) { const i = s >> 2, have = kind[i] === HAVE; if (!have) cost += price[i]; tiles.push({ x: i % W, y: (i / W) | 0, have, water: kind[i] === WATER, cross: kind[i] === CROSS }); }
   return { tiles: tiles.reverse(), cost, reached };
+}
+/** The cheapest way over open squares, for things that don't run on the ground. seeds: [{ s: square * 4 + way, cost }], goals: a Map
+    with the same kind of key. cost(i): what a square costs, or 0 for no way through. Returns the keys, first to last */
+export function seek(W, seeds, goals, cost, gx, gy, turn = 0.9, least = 0.85, may = null) {
+  const N = W * W, best = new Float32Array(N * 4).fill(Infinity), prev = new Int32Array(N * 4).fill(-1), done = new Uint8Array(N * 4), heap = new Heap(), h = (i) => Math.max(0, Math.abs(i % W - gx) + Math.abs(((i / W) | 0) - gy) - 12) * least;
+  for (const q of seeds) if (q.cost < best[q.s]) { best[q.s] = q.cost; heap.push(q.s, q.cost + h(q.s >> 2)); } let end = -1, top = Infinity;
+  while (heap.n) {
+    const s = heap.pop(); if (done[s]) continue; done[s] = 1; if (best[s] >= top) break; const g = goals.get(s); if (g && (prev[s] >= 0)) { const c = best[s] + (g.cost || 0); if (c < top) { top = c; end = s; } if (!g.cost) break; }
+    const i = s >> 2, d = s & 3, x = i % W, y = (i / W) | 0, first = prev[s] < 0;
+    for (let e = 0; e < 4; e++) { if ((e ^ d) === 2 || (may && !may(i, e, d, first))) continue; const a = x + DX[e], b = y + DY[e]; if (a < 0 || b < 0 || a >= W || b >= W) continue; const j = b * W + a, k = cost(j); if (!k) continue; const t = j * 4 + e, c = best[s] + k + (e === d ? 0 : turn); if (c < best[t] - 1e-6) { best[t] = c; prev[t] = s; heap.push(t, c + h(j)); } }
+  }
+  if (end < 0) return null; const out = []; for (let s = end; s >= 0; s = prev[s]) out.push(s); return out.reverse();
 }
 const zoneSpread = (to, W, gx, gy) => Math.max(0, ...to.map(i => Math.abs(i % W - gx) + Math.abs(((i / W) | 0) - gy)));
 

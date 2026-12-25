@@ -15,7 +15,7 @@ import { play } from './sound.js';
 const G = window, now = () => performance.now(), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), money = (n) => '£' + Math.round(n).toLocaleString('en-US');
 let game = null; const city = () => game.city;
 const times = (n, f) => { let at = null; for (let i = 0; i < Math.min(n, 10); i++) at = f() || at; return at; };
-const RANDOM = ['fire', 'tornado', 'monster', 'quake', 'flood', 'crash', 'meteor'];
+const RANDOM = ['fire', 'tornado', 'monster', 'quake', 'flood', 'typhoon', 'lightning', 'crash', 'meteor'];
 
 export const ACTIONS = {
   disaster: { group: 'Disasters', name: 'Random disaster', icon: '🎲', what: 'Any one of the disasters below.', say: 'sent a disaster', big: true,
@@ -25,6 +25,8 @@ export const ACTIONS = {
   monster: { group: 'Disasters', name: 'Monster', icon: '👾', what: 'A giant jelly monster stomps through town.', say: 'let a monster loose', run: (o) => { play('roar'); return times(Math.min(o.n, 4), () => city().monster()); } },
   quake: { group: 'Disasters', name: 'Earthquake', icon: '🏚️', what: 'Shakes part of the city, breaking buildings and roads.', say: 'set off an earthquake', run: (o) => { const at = times(Math.min(o.n, 3), () => city().earthquake()); if (at) play('rumble'); return at; } },
   flood: { group: 'Disasters', name: 'Flood', icon: '🌊', what: 'Water rises over the shore nearest the city.', say: 'flooded the city', run: (o) => times(Math.min(o.n, 4), () => city().flood()) },
+  typhoon: { group: 'Disasters', name: 'Typhoon', icon: '🌀', what: 'Wind and rain cross the city, flooding shores and tearing down power lines.', say: 'sent a typhoon', run: () => { const at = city().typhoon(null, 2); if (at) play('wind'); return at; } },
+  lightning: { group: 'Disasters', name: 'Lightning storm', icon: '⛈️', what: 'Lightning strikes the city and starts fires.', say: 'sent a lightning storm', run: () => { const at = city().thunder(null, 2); if (at) play('rumble'); return at; } },
   crash: { group: 'Disasters', name: 'Plane crash', icon: '✈️', what: 'A plane comes down on a building.', say: 'brought a plane down', run: (o) => times(o.n, () => { const at = city().crash(); return at && { ...at, shake: 0.6 }; }) },
   meteor: { group: 'Disasters', name: 'Meteor', icon: '☄️', what: 'Flattens a small area.', say: 'dropped a meteor', run: (o) => times(o.n, () => { const at = city().crash(3.4, null); if (at) play('boom'); return at && { ...at, shake: 1.2 }; }) },
   meltdown: { group: 'Disasters', name: 'Nuclear meltdown', icon: '☢️', what: 'Blows up a nuclear power station, if there is one.', say: 'caused a meltdown', run: () => city().meltdown() },
@@ -39,8 +41,9 @@ export const ACTIONS = {
 
   rescue: { group: 'Help', name: 'Emergency rescue', icon: '🚒', what: 'Puts out fires, dries floods, clears radiation, and sends monsters and tornadoes away.', say: 'rescued the city', run: () => { const at = city().rescue(); if (at) play('good'); return at; } },
   cleanUp: { group: 'Help', name: 'Clear the rubble', icon: '🧹', what: 'Clears all the rubble for free.', say: 'cleared the rubble', run: () => city().cleanUp() },
+  repair: { group: 'Help', name: 'Repair everything', icon: '🛠️', what: 'Every broken road, power line, motorway and building goes back up for free.', say: 'repaired the city', run: (o) => { const at = city().repairAll(); if (at) { play('good'); o.say = `repaired ${at.n} ${at.n === 1 ? 'thing' : 'things'}`; } return at; } },
   grow: { group: 'Help', name: 'Building boom', icon: '🏗️', what: 'Homes, shops and factories grow a size.', say: 'started a building boom', amount: 6, unit: 'buildings', run: (o) => { const at = city().grow(clamp(o.amount, 1, 200) * o.n); if (at) { play('good'); game.view.fx.sparkle(at.x + 0.5, at.y + 0.5); } return at; } },
-  freeBuilding: { group: 'Help', name: 'Free building', icon: '🎁', what: 'Something useful for free: a park, police, a school, a cinema, a café and more.', say: 'gave a free building', run: (o) => times(o.n, () => { const F = { police: 'police station', fire: 'fire station', hospital: 'hospital', school: 'school', park: 'park', cinema: 'cinema', cafe: 'café', restaurant: 'restaurant', pub: 'pub', library: 'library', garden: 'garden', museum: 'museum', pool: 'swimming pool', supermarket: 'supermarket' }, L = Object.keys(F), id = L[Math.floor(Math.random() * L.length)], at = city().gift(id); if (at) { o.say = `gave a free ${F[id]}`; play('good'); game.view.fx.sparkle(at.x + 0.5, at.y + 0.5); } return at; }) },
+  freeBuilding: { group: 'Help', name: 'Free building', icon: '🎁', what: 'Something useful for free: a park, police, a school, a cinema, a café and more.', say: 'gave a free building', run: (o) => times(o.n, () => { const F = { police: 'police station', fire: 'fire station', hospital: 'hospital', school: 'school', park: 'park', cinema: 'cinema', arcade: 'gaming arcade', dentist: 'dentist', playground: 'playground', cafe: 'café', restaurant: 'restaurant', pub: 'pub', library: 'library', garden: 'garden', museum: 'museum', pool: 'swimming pool', supermarket: 'supermarket' }, L = Object.keys(F), id = L[Math.floor(Math.random() * L.length)], at = city().gift(id); if (at) { o.say = `gave a free ${F[id]}`; play('good'); game.view.fx.sparkle(at.x + 0.5, at.y + 0.5); } return at; }) },
   fireworks: { group: 'Help', name: 'Fireworks', icon: '🎆', what: 'Just for fun: fireworks over the city.', say: 'set off fireworks', run: (o) => { game.fireworks(8 * Math.min(o.n, 10)); return true; } },
 };
 

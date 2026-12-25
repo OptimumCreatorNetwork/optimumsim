@@ -494,7 +494,7 @@ export class Simulation {
                 if ((this.simCycle & 15) === 0) {
                     let newAchs = this.achievements.checkAll(this);
                     for (let a = 0; a < newAchs.length; a++) {
-                        this.messageManager.sendMessage(Messages.ACHIEVEMENT_UNLOCKED);
+                        this.messageManager.sendMessage(Messages.ACHIEVEMENT_UNLOCKED, newAchs[a]);
                         this.cityHistory.addEvent('achievement', newAchs[a].name + ': ' + newAchs[a].desc, this.cityTime, this.startingYear);
                     }
                 }

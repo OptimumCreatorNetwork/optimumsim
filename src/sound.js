@@ -1,0 +1,15 @@
+// Small sounds made on the spot, so there is nothing to download.
+let ac = null, out = null, last = {}; export const sound = { on: true };
+try { sound.on = localStorage.getItem('os:sound') !== 'off'; } catch {}
+export function setSound(on) { sound.on = on; try { localStorage.setItem('os:sound', on ? 'on' : 'off'); } catch {} if (on) play('coin'); }
+const tone = (f0, f1, t, d, type = 'sine', v = 0.2) => { const o = ac.createOscillator(), g = ac.createGain(), s = ac.currentTime + t; o.type = type; o.frequency.setValueAtTime(f0, s); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), s + d); g.gain.setValueAtTime(0.0001, s); g.gain.linearRampToValueAtTime(v, s + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, s + d); o.connect(g).connect(out); o.start(s); o.stop(s + d + 0.02); };
+const noise = (t, d, f0, f1, v = 0.4) => { const n = Math.floor(ac.sampleRate * d), b = ac.createBuffer(1, n, ac.sampleRate), x = b.getChannelData(0); for (let i = 0; i < n; i++) x[i] = (Math.random() * 2 - 1); const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(), a = ac.currentTime + t; s.buffer = b; f.type = 'lowpass'; f.frequency.setValueAtTime(f0, a); f.frequency.exponentialRampToValueAtTime(f1, a + d); g.gain.setValueAtTime(v, a); g.gain.exponentialRampToValueAtTime(0.0001, a + d); s.connect(f).connect(g).connect(out); s.start(a); };
+const S = {
+  build: () => { tone(180, 90, 0, 0.09, 'triangle', 0.35); noise(0, 0.06, 1800, 500, 0.12); }, no: () => { tone(200, 150, 0, 0.12, 'square', 0.06); }, tick: () => tone(700, 760, 0, 0.035, 'sine', 0.05),
+  coin: () => { tone(880, 880, 0, 0.09, 'square', 0.07); tone(1320, 1320, 0.08, 0.2, 'square', 0.07); }, lose: () => { tone(420, 210, 0, 0.18, 'square', 0.07); tone(260, 120, 0.14, 0.26, 'square', 0.07); }, good: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, i * 0.07, 0.2, 'triangle', 0.13)),
+  boom: () => { noise(0, 1.1, 1400, 60, 0.7); tone(110, 32, 0, 0.8, 'sine', 0.5); }, break: () => { noise(0, 0.35, 2600, 300, 0.4); tone(150, 60, 0, 0.2, 'triangle', 0.3); }, rumble: () => { noise(0, 2.4, 220, 50, 0.9); tone(48, 34, 0, 2.2, 'sine', 0.4); }, wind: () => { noise(0, 2.2, 500, 1200, 0.25); },
+  roar: () => { tone(170, 70, 0, 0.9, 'sawtooth', 0.16); tone(110, 55, 0.05, 1, 'square', 0.08); noise(0, 0.8, 700, 200, 0.2); }, down: () => tone(500, 40, 0, 0.9, 'sawtooth', 0.1), alert: () => { tone(620, 620, 0, 0.12, 'square', 0.05); tone(470, 470, 0.14, 0.18, 'square', 0.05); }, pop: () => { noise(0, 0.4, 3000, 400, 0.2); },
+};
+/** browsers only allow sound after a click or key press */
+export function wake() { if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); out = ac.createGain(); out.gain.value = 0.55; out.connect(ac.destination); } catch { return; } } if (ac.state === 'suspended') ac.resume().catch(() => {}); }
+export function play(n) { if (!sound.on || !ac || ac.state !== 'running') return; const t = performance.now(); if (t - (last[n] || 0) < 70) return; last[n] = t; try { S[n](); } catch {} }

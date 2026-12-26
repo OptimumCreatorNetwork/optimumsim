@@ -285,7 +285,7 @@ export const Residential = {
             // There is a 10.2% chance of getRandom16() always yielding a number > 27994 which would take this branch.
             // There is a 89.7% chance of the number being below 20880 thus never triggering this branch, which leaves a
             // 0.1% chance of this branch being conditional on zoneScore.
-            if (zoneScore < 350 && ((zoneScore + 26380) < math.getRandom16Signed())) {
+            if (!(zonePower && simData.isDry && simData.isDry(x, y)) /* Optimum Sim: nor do they shrink */ && zoneScore < 350 && ((zoneScore + 26380) < math.getRandom16Signed())) {
                 // Get an index in the range 0-3 scoring the land desirability and pollution, and degrade to the next
                 // lower ranked zone
                 lpValue = ZoneUtils.getLandPollutionValue(simData.blockMaps, x, y);

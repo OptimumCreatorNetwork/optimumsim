@@ -132,7 +132,7 @@ export const Industrial = {
         // There is a 7.4% chance of getRandom16() always yielding a number > 27880 which would take this branch.
         // There is a 85.6% chance of the number being below 23380 thus never triggering this branch, which leaves a
         // 9% chance of this branch being conditional on zoneScore.
-        if (zoneScore < 350 && (zoneScore + 26380) < math.getRandom16Signed())
+        if (!(zonePower && simData.isDry && simData.isDry(x, y)) /* Optimum Sim: nor do they shrink */ && zoneScore < 350 && (zoneScore + 26380) < math.getRandom16Signed())
             Industrial.degradeZone(map, x, y, simData.blockMaps, population, math.getRandom16() & 1, zonePower);
         }
 

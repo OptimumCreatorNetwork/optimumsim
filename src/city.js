@@ -28,9 +28,9 @@ export { Tile, TXT, Messages, newMap, land, MAPS, BIGGEST, LAND_PRICE, CREWS, MO
 
 /** everything that can be built: name, price, size in tiles, and the tile the simulation knows it by */
 export const BUILD = {
-  residential: { name: 'Homes', cost: 100, size: 3, tile: Tile.FREEZ, area: true, help: 'Where people live. Needs power and a road.' },
-  commercial: { name: 'Shops', cost: 100, size: 3, tile: Tile.COMCLR, area: true, help: 'Shops and offices. Needs power and a road.' },
-  industrial: { name: 'Factories', cost: 100, size: 3, tile: Tile.INDCLR, area: true, help: 'Jobs, and some pollution. Keep away from homes.' },
+  residential: { name: 'Homes', cost: 100, size: 3, tile: Tile.FREEZ, area: true, help: 'Where people live. Needs power, water and a road.' },
+  commercial: { name: 'Shops', cost: 100, size: 3, tile: Tile.COMCLR, area: true, help: 'Shops and offices. Needs power, water and a road.' },
+  industrial: { name: 'Factories', cost: 100, size: 3, tile: Tile.INDCLR, area: true, help: 'Jobs, and some pollution. Needs power, water and a road. Keep away from homes.' },
   road: { name: 'Road', cost: 10, line: true, help: 'Drag from where it starts to where it ends.' },
   wire: { name: 'Power line', cost: 5, line: true, help: 'Drag from a power station to where power is needed.' },
   rail: { name: 'Railway', cost: 20, line: true, help: 'Drag from start to end. Carries more people than a road.' },
@@ -48,7 +48,7 @@ export const BUILD = {
   motorway: { name: 'Motorway', cost: MOTORWAY, line: true, help: 'Drag from one road to another. It climbs up, goes over houses, roads and water, and comes back down.' },
   stonebridge: { name: 'Stone bridge', cost: STYLES.stonebridge.cost, line: true, help: 'Drag from one bank to the other. Arches, for rivers up to 10 squares wide.' },
   steelbridge: { name: 'Steel bridge', cost: STYLES.steelbridge.cost, line: true, help: 'Drag from one bank to the other. Crosses up to 26 squares.' },
-  suspension: { name: 'Suspension bridge', cost: STYLES.suspension.cost, line: true, help: 'Drag from one bank to the other. Tall towers and cables. If the water is wide enough, ships sail underneath.' },
+  suspension: { name: 'Suspension bridge', cost: STYLES.suspension.cost, line: true, help: 'Drag from one bank to the other. Tall towers and cables, high enough for ships to sail under. For water at least 10 squares wide.' },
   pipe: { name: 'Water pipe', cost: PIPE, line: true, help: 'Drag from a pump or water tower. It goes underground and serves buildings within two squares.' },
   roundabout: { name: 'Roundabout', cost: 400, size: 3, help: 'A planted island with traffic going round it. Put it over a crossroads, or join roads to it after. 3 by 3.' },
   miniround: { name: 'Mini roundabout', cost: 100, size: 1, help: 'Goes where three or four roads meet. Keeps traffic moving.' },
@@ -240,6 +240,8 @@ export class City {
     return { ok: true, cost: free ? 0 : cost };
   }
   /** which way a port turns so its quay is on the water: 0 water above, 1 right, 2 below, 3 left; -1 if it isn't beside enough */
+  /** which side of a pump has the water */
+  waterTurn(x, y, s) { let best = 0, most = -1; for (const [r, f] of [[0, (k) => [x + k, y - 1]], [1, (k) => [x + s, y + k]], [2, (k) => [x + k, y + s]], [3, (k) => [x - 1, y + k]]]) { let n = 0; for (let k = 0; k < s; k++) if (isWater(this.value(...f(k)))) n++; if (n > most) { most = n; best = r; } } return best; }
   dockTurn(x, y, s) { const need = Math.ceil(s * 0.75), W = (a, b) => isWater(this.value(a, b)) ? 1 : 0; let best = -1, most = 0; for (const [r, f] of [[0, (k, d) => W(x + k, y - d)], [1, (k, d) => W(x + s - 1 + d, y + k)], [2, (k, d) => W(x + k, y + s - 1 + d)], [3, (k, d) => W(x - d, y + k)]]) { let a = 0, b = 0; for (let k = 0; k < s; k++) { a += f(k, 1); b += f(k, 2); } if (a >= need && b >= need && a + b > most) { most = a + b; best = r; } } return best; }
   /** why hills or a motorway stop this going here, if they do */
   cant(id, x, y) { const n = BUILD[id].size || 1; if (BUILD[id].nearWater) { let w = false; for (let k = 0; k < n && !w; k++) w = [[x + k, y - 1], [x + k, y + n], [x - 1, y + k], [x + n, y + k]].some(([a, b]) => isWater(this.value(a, b))); if (!w) return 'Goes right beside the water'; } if (BUILD[id].shore && this.dockTurn(x, y, n) < 0) return 'Goes right beside the water'; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { if (!this.map.testBounds(x + i, y + j)) continue; const q = (y + j) * this.size + x + i; if (this.hill[q] > 0) return 'Too steep. Bulldoze the hill first'; if (this.rampLow(q)) return 'A motorway comes down here'; if (this.rounds.get(q) === 3) return 'There\'s a roundabout here'; if (this.deck.has(q) && this.tooTall(id)) return 'Too tall to go under the motorway'; } return ''; }

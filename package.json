@@ -1,6 +1,6 @@
 {
   "name": "optimum-sim",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Optimum Sim: a 3D city builder your viewers can play with. Based on 3d.city by lo-th and micropolisJS.",
   "type": "module",
   "license": "GPL-3.0-only",

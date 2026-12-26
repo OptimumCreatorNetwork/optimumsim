@@ -128,7 +128,7 @@ export const Commercial = {
             // There is a 7.3% chance of getRandom16() always yielding a number > 27994 which would take this branch.
             // There is a 82.5% chance of the number being below 21316 thus never triggering this branch, which leaves a
             // 10.1% chance of this branch being conditional on zoneScore.
-            if (zoneScore < 350 && (zoneScore + 26380) < math.getRandom16Signed()) {
+            if (!(zonePower && simData.isDry && simData.isDry(x, y)) /* Optimum Sim: nor do they shrink */ && zoneScore < 350 && (zoneScore + 26380) < math.getRandom16Signed()) {
                 lpValue = ZoneUtils.getLandPollutionValue(simData.blockMaps, x, y);
                 Commercial.degradeZone(map, x, y, simData.blockMaps, population, lpValue, zonePower);
             }

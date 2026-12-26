@@ -18,6 +18,8 @@ import { EXTRAS, SIZED, FILL } from './extras.js';
 import { lay, land, newMap, MAPS, FIRST, STEP, BIGGEST, LAND_PRICE } from './maps.js';
 import { layers, MOTORWAY, TUNNEL, METRO } from './layers.js';
 import { crews, CREWS, MOST } from './crews.js';
+import { water, PIPE } from './water.js';
+import { bridges, STYLES } from './bridges.js';
 import { disasters, DISASTERS } from './disasters.js';
 import { isWater, isWet, isBridge, canClear } from './tiles.js';
 
@@ -44,6 +46,10 @@ export const BUILD = {
   airport: { name: 'Airport', cost: 10000, size: 6, tile: Tile.AIRPORT, help: 'Lets shops and offices keep growing.' },
   ...EXTRAS,
   motorway: { name: 'Motorway', cost: MOTORWAY, line: true, help: 'Drag from one road to another. It climbs up, goes over houses, roads and water, and comes back down.' },
+  stonebridge: { name: 'Stone bridge', cost: STYLES.stonebridge.cost, line: true, help: 'Drag from one bank to the other. Arches, for rivers up to 10 squares wide.' },
+  steelbridge: { name: 'Steel bridge', cost: STYLES.steelbridge.cost, line: true, help: 'Drag from one bank to the other. Crosses up to 26 squares.' },
+  suspension: { name: 'Suspension bridge', cost: STYLES.suspension.cost, line: true, help: 'Drag from one bank to the other. Tall towers and cables. If the water is wide enough, ships sail underneath.' },
+  pipe: { name: 'Water pipe', cost: PIPE, line: true, help: 'Drag from a pump or water tower. It goes underground and serves buildings within two squares.' },
   roundabout: { name: 'Roundabout', cost: 400, size: 3, help: 'A planted island with traffic going round it. Put it over a crossroads, or join roads to it after. 3 by 3.' },
   miniround: { name: 'Mini roundabout', cost: 100, size: 1, help: 'Goes where three or four roads meet. Keeps traffic moving.' },
   metro: { name: 'Metro station', cost: METRO, size: 1, help: 'Goes on a road. Join stations up with a tunnel.' },
@@ -79,7 +85,7 @@ export class City {
     if (saved && saved.difficulty !== undefined) this.sim.setDifficulty(this.difficulty = saved.difficulty);
     if (saved) this.sim.evaluation.cityPop = this.sim.cityPopLast = this.sim.evaluation.getPopulation(this.sim.census);
     if (saved) this.sim.evaluation.cityClass = this.sim.evaluation.getCityClass(this.sim.evaluation.cityPop);
-    this.sim.traffic.hop = (x, y) => this.hop(x, y); this.sim.traffic.roadBeside = (x, y) => { const e = this.extra(x, y); if (!e || EXTRAS[e.t].size === 3) return undefined; const i = this.roadAt({ x: x - 1, y: y - 1, size: EXTRAS[e.t].size }); return i < 0 ? null : { x: i % this.size, y: (i / this.size) | 0 }; };
+    this.sim.isDry = (x, y) => this.isDry(x, y); this.sim.traffic.hop = (x, y) => this.hop(x, y); this.sim.traffic.roadBeside = (x, y) => { const e = this.extra(x, y); if (!e || EXTRAS[e.t].size === 3) return undefined; const i = this.roadAt({ x: x - 1, y: y - 1, size: EXTRAS[e.t].size }); return i < 0 ? null : { x: i % this.size, y: (i / this.size) | 0 }; };
     this.sim.updateTime(); this.sim.updateInfo(); this.watch(true);
   }
   get funds() { return this.sim.budget.totalFunds; }
@@ -97,7 +103,7 @@ export class City {
     const cost = this.landPrice(); if (!cost) return { ok: false, why: 'This is as big as a city can get' }; if (this.funds < cost) return { ok: false, why: 'Not enough money' };
     const d = this.save(), S = this.size, n = S + STEP, o = STEP / 2, raw = unpack(d.map), out = lay(this.world, n, this.world.off + o).data.map(t => t.getRawValue()), move = (i) => (((i / S) | 0) + o) * n + i % S + o;
     for (let i = 0; i < raw.length; i++) out[move(i)] = raw[i]; d.map = pack(out); d.size = n; if (d.width) d.width = d.height = n; d.world = { ...this.world, off: this.world.off + o }; d.totalFunds = this.funds - cost;
-    for (const k of ['extras', 'deck', 'tubes', 'damage', 'rounds']) if (d[k]) for (const m of d[k]) m[0] = move(m[0]); for (const k of ['stops', 'metros', 'flat']) if (d[k]) d[k] = d[k].map(move); if (d.routes) for (const r of d.routes) r.stops = r.stops.map(move); if (d.crews) for (const c of d.crews) { c[1] += o; c[2] += o; }
+    for (const k of ['extras', 'deck', 'tubes', 'damage', 'rounds', 'pipes', 'turns', 'bridges']) if (d[k]) for (const m of d[k]) m[0] = move(m[0]); for (const k of ['stops', 'metros', 'flat']) if (d[k]) d[k] = d[k].map(move); if (d.routes) for (const r of d.routes) r.stops = r.stops.map(move); if (d.crews) for (const c of d.crews) { c[1] += o; c[2] += o; }
     const c = City.load(d); c.speed = this.speed; c.sim.budget.setFunds(this.funds - cost); return { ok: true, city: c, cost, moved: o };
   }
   isThing(id) { return Object.hasOwn(BUILD, id) && BUILD[id].tile !== undefined; }
@@ -111,7 +117,7 @@ export class City {
       this.sim.prevTime = -1; const s = this.sim.speed; if (s < 1) this.sim.speed = 1;
       if (this.sim.simTick()) this.sim.spriteManager.moveObjects(this.sim);
       this.sim.speed = s;
-      this.age++; if (this.hurtAt && this.age > this.hurtAt + 400) { this.hurtAt = 0; const a = this.info.pop > 0 && this.sim.achievements.trigger('survive_disaster'); if (a) this.inbox.push({ message: Messages.ACHIEVEMENT_UNLOCKED, data: a }); } if (this.storm) this.stormStep(); this.crewStep(); if (this.age % 16 === 0) this.watch(); if (this.age % 64 === 0) this.tidy();
+      this.age++; if (this.hurtAt && this.age > this.hurtAt + 400) { this.hurtAt = 0; const a = this.info.pop > 0 && this.sim.achievements.trigger('survive_disaster'); if (a) this.inbox.push({ message: Messages.ACHIEVEMENT_UNLOCKED, data: a }); } if (this.storm) this.stormStep(); this.crewStep(); if (this.age % 16 === 0) this.watch(); if (this.age % 32 === 0) { this.waterNow(); if (this.waterInfo.short && this.age % 2048 === 0) this.inbox.push({ text: 'There isn\'t enough water. Build another pump or water tower', cls: 'bad' }); } if (this.age % 64 === 0) this.tidy();
       if (this.blackout > 0 && --this.blackout === 0) this.sim.powerManager.clearPowerStack();
     }
     const out = this.inbox; this.inbox = []; return out;
@@ -140,6 +146,7 @@ export class City {
     for (const z of this.zones()) { const p = z.extra ? EXTRAS[z.extra].power || 0 : 0; if (z.value === Tile.POWERPLANT) c.coalPowerPop++; else if (z.value === Tile.NUCLEAR) c.nuclearPowerPop++; else if (p) c.extraPower += p; else continue; st.push({ x: z.cx, y: z.cy }); }
     pm._powerStack = st; const mm = this.sim.messageManager, send = mm.sendMessage; mm.sendMessage = () => {}; this.spreadPower(c); mm.sendMessage = send; pm._powerStack = keep;
     for (let i = 0; i < this.map.data.length; i++) if (this.map.data[i].isConductive()) pm.setTilePower(i % this.size, (i / this.size) | 0);
+    this.waterNow();
   }
   /** buildings a power line along these tiles would reach that have no power yet */
   reached(tiles) { const seen = new Map(); for (const t of tiles) for (let b = t.y - REACH; b <= t.y + REACH; b++) for (let a = t.x - REACH; a <= t.x + REACH; a++) { if (this.value(a, b) < Tile.RESBASE) continue; const z = this.zoneAt(a, b); if (z && !z.powered) seen.set(z.cx + z.cy * this.size, z); } return [...seen.values()]; }
@@ -159,7 +166,7 @@ export class City {
       const m = this.extra(x, y); if (!m) return false; const e = EXTRAS[m.t], t = this.map.getTile(x, y); if (t.getValue() !== e.tile) { this.extras.delete(y * this.size + x); return false; }
       const c = s.census, on = (t.isPowered() || e.noPower) && (e.noRoad || this.byRoad({ x: x - 1, y: y - 1, size: e.size })), want = { homes: s.valves.resValve, shops: s.valves.comValve, work: s.valves.indValve }[e.sim];
       if (e.airport) c.airportPop++; if (e.seaport) c.seaportPop++; if (m.t === 'arena') c.stadiumPop++; if (m.t === 'bighospital') c.hospitalPop++; if (m.t === 'academy') c.churchPop++; if (e.fx && e.fx.land && !e.sim) c.parkCount = (c.parkCount || 0) + e.size * e.size; if (e.power) { c.extraPower += e.power; s.powerManager._powerStack.push({ x, y }); }
-      m.o = Math.max(0, Math.min(1, m.o + (!on ? -0.08 : want === undefined || want > -700 ? 0.05 : m.o > 0.5 ? -0.01 : 0.01)));
+      m.o = Math.max(0, Math.min(1, m.o + (!on ? -0.08 : this.isDry(x, y) ? 0 : want === undefined || want > -700 ? 0.05 : m.o > 0.5 ? -0.01 : 0.01)));
       if (e.sim === 'homes') { c.resZonePop++; c.resPop += Math.round(e.people * m.o); if (Math.random() < 0.5 * m.o) s.traffic.makeTraffic(x, y, bm, ZoneUtils.isCommercial); }
       else if (e.sim === 'shops') { c.comZonePop++; c.comPop += Math.round(e.jobs * m.o); if (Math.random() < 0.5 * m.o) s.traffic.makeTraffic(x, y, bm, ZoneUtils.isResidential); }
       else if (e.sim === 'work') { c.indZonePop++; c.indPop += Math.round(e.jobs * m.o); if (Math.random() < 0.5 * m.o) s.traffic.makeTraffic(x, y, bm, ZoneUtils.isResidential); }
@@ -169,9 +176,9 @@ export class City {
     s.afterCrime = () => all('crime', bm.crimeRateMap, 0, 250);
     s.afterTraffic = () => { all('traffic', bm.trafficDensityMap, 0, 240); this.relief(bm.trafficDensityMap); for (const r of this.routes) if (r.path) { const k = Math.min(1, this.passengers(r) / 150) * 22; for (let i = 0; i < r.path.length; i += 2) { const p = r.path[i], v = bm.trafficDensityMap.worldGet(p.x, p.y); if (v) bm.trafficDensityMap.worldSet(p.x, p.y, Math.max(0, Math.round(v - k))); } } };
     s.extraEffects = () => { const o = { edu: 0, health: 0, happy: 0 }; this.eachExtra((e, m, x, y, on) => { if (!on) return; o.edu += e.edu || 0; o.health += e.health || 0; o.happy += (e.happy || 0); }); o.happy = Math.min(25, o.happy) + Math.min(8, this.routes.filter(r => r.path).length * 2); return o; };
-    s.otherCosts = () => { const y = this.lastExtra = this.yearCosts(); return y.upkeep + y.buses - y.fares + y.wages + y.motorways + y.metro - y.metroFares - y.parking; };
+    s.otherCosts = () => { const y = this.lastExtra = this.yearCosts(); return y.upkeep + y.buses - y.fares + y.wages + y.pipes + y.motorways + y.metro - y.metroFares - y.parking; };
   }
-  yearCosts() { let upkeep = 0, buses = 0, fares = 0, parking = 0; this.eachExtra((e, m, x, y, on) => { upkeep += e.upkeep || 0; if (e.parking && on) { const t = this.sim.blockMaps.populationDensityMap.worldGet(x, y); parking += Math.round(e.parking * Math.min(1, t / 60 + 0.1) * 1.4); } }); for (const r of this.routes) if (r.path) { buses += BUS_COST * this.busCount(r); fares += Math.round(this.passengers(r) * 0.6); } const l = this.layerCosts(); return { upkeep, buses, fares, parking, wages: this.wages(), motorways: l.roads, metro: l.metro, metroFares: l.fares }; }
+  yearCosts() { let upkeep = 0, buses = 0, fares = 0, parking = 0; this.eachExtra((e, m, x, y, on) => { upkeep += e.upkeep || 0; if (e.parking && on) { const t = this.sim.blockMaps.populationDensityMap.worldGet(x, y); parking += Math.round(e.parking * Math.min(1, t / 60 + 0.1) * 1.4); } }); for (const r of this.routes) if (r.path) { buses += BUS_COST * this.busCount(r); fares += Math.round(this.passengers(r) * 0.6); } const l = this.layerCosts(); return { upkeep, buses, fares, parking, wages: this.wages(), pipes: Math.round(this.pipes.size * 0.5), motorways: l.roads, metro: l.metro, metroFares: l.fares }; }
 
   /* ---------- buses ---------- */
   checkStop(x, y) { const v = this.value(x, y); if (this.stops.has(y * this.size + x)) return { ok: false, cost: 0, why: 'There\'s a stop here already' }; if (this.metros.has(y * this.size + x)) return { ok: false, cost: 50, why: 'There\'s a metro station here' }; if (v >= 0 && this.roundAt(y * this.size + x) >= 0) return { ok: false, cost: 50, why: 'Not on a roundabout' }; if (own.road(ZoneUtils.normalizeRoad(v)) !== 2) return { ok: false, cost: 50, why: isBridge(v) ? 'Not on a bridge' : 'Bus stops go on a road' }; return this.funds < 50 ? { ok: false, cost: 50, why: 'Not enough money' } : { ok: true, cost: 50 }; }
@@ -215,13 +222,13 @@ export class City {
   }
   /** what is left of a building whose middle has gone turns to rubble, so the land can be used again */
   tidy() {
-    for (const i of this.extras.keys()) if (!this.map.data[i].isZone() || this.map.data[i].getValue() !== EXTRAS[this.extras.get(i).t].tile) this.extras.delete(i); this.checkRoutes(); this.tidyLayers();
+    for (const i of this.extras.keys()) if (!this.map.data[i].isZone() || this.map.data[i].getValue() !== EXTRAS[this.extras.get(i).t].tile) this.extras.delete(i); this.checkRoutes(); this.tidyLayers(); this.tidyBridges(); this.tidyTurns();
     const S = this.size, held = new Uint8Array(S * S); for (const z of this.zones()) for (let j = 0; j < z.size; j++) for (let i = 0; i < z.size; i++) if (z.cx - 1 + i < S && z.cy - 1 + j < S) held[(z.cy - 1 + j) * S + z.cx - 1 + i] = 1;
     for (let i = 0; i < this.map.fsize; i++) { const t = this.map.data[i], v = t.getValue(); if (v >= Tile.RESBASE && v !== Tile.FOUNTAIN && !held[i] && !t.isZone()) this.map.setTo(i % S, (i / S) | 0, ZoneUtils.randomRubble()); }
   }
   zones() { const out = []; for (let y = 0; y < this.size; y++) for (let x = 0; x < this.size; x++) if (this.map.getTile(x, y).isZone()) out.push({ cx: x, cy: y, x: x - 1, y: y - 1, value: this.map.getTileValue(x, y), size: zoneSize(this.map.getTileValue(x, y)), powered: this.map.getTile(x, y).isPowered(), extra: this.extra(x, y)?.t }); return out; }
   /** put one thing down. x,y is the top left tile. free: costs nothing */
-  build(id, x, y, free = false) {
+  build(id, x, y, free = false, turn) {
     if (id === 'busstop') return this.addStop(x, y); if (id === 'metro') return this.addMetro(x, y, free); if (/^(roundabout|miniround)$/.test(id)) return this.addRound(id, x, y, free);
     const tool = this.tools[id], b = BUILD[id], off = b.tile !== undefined ? 1 : 0;
     if (!this.map.testBounds(x, y)) return { ok: false, why: 'Off the map', cost: 0 }; const no = this.cant(id, x, y); if (no) return { ok: false, why: no, cost: b.cost };
@@ -229,13 +236,13 @@ export class City {
     const r = tool.result, cost = tool._applicationCost;
     if (r !== 0) { tool.clear(); return { ok: false, why: r === 3 ? 'Something is in the way' : 'Can\'t build there', cost }; }
     if (!free && cost > this.funds) { tool.clear(); return { ok: false, why: 'Not enough money', cost }; }
-    tool._worldEffects.apply(); if (off) { const c = (y + 1) * this.size + x + 1; this.extras.delete(c); if (b.extra) this.extras.set(c, { t: id, o: 0.3 }); } if (!free) this.sim.budget.spend(cost); tool.clear();
+    tool._worldEffects.apply(); if (off) { const c = (y + 1) * this.size + x + 1; this.extras.delete(c); if (this.turns.delete(c) || turn >= 0) this.layerVersion++; if (turn >= 0) this.turns.set(c, turn & 3); if (b.extra) this.extras.set(c, { t: id, o: 0.3 }); } if (!free) this.sim.budget.spend(cost); tool.clear();
     return { ok: true, cost: free ? 0 : cost };
   }
   /** which way a port turns so its quay is on the water: 0 water above, 1 right, 2 below, 3 left; -1 if it isn't beside enough */
   dockTurn(x, y, s) { const need = Math.ceil(s * 0.75), W = (a, b) => isWater(this.value(a, b)) ? 1 : 0; let best = -1, most = 0; for (const [r, f] of [[0, (k, d) => W(x + k, y - d)], [1, (k, d) => W(x + s - 1 + d, y + k)], [2, (k, d) => W(x + k, y + s - 1 + d)], [3, (k, d) => W(x - d, y + k)]]) { let a = 0, b = 0; for (let k = 0; k < s; k++) { a += f(k, 1); b += f(k, 2); } if (a >= need && b >= need && a + b > most) { most = a + b; best = r; } } return best; }
   /** why hills or a motorway stop this going here, if they do */
-  cant(id, x, y) { const n = BUILD[id].size || 1; if (BUILD[id].shore && this.dockTurn(x, y, n) < 0) return 'Goes right beside the water'; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { if (!this.map.testBounds(x + i, y + j)) continue; const q = (y + j) * this.size + x + i; if (this.hill[q] > 0) return 'Too steep. Bulldoze the hill first'; if (this.rampLow(q)) return 'A motorway comes down here'; if (this.rounds.get(q) === 3) return 'There\'s a roundabout here'; if (this.deck.has(q) && this.tooTall(id)) return 'Too tall to go under the motorway'; } return ''; }
+  cant(id, x, y) { const n = BUILD[id].size || 1; if (BUILD[id].nearWater) { let w = false; for (let k = 0; k < n && !w; k++) w = [[x + k, y - 1], [x + k, y + n], [x - 1, y + k], [x + n, y + k]].some(([a, b]) => isWater(this.value(a, b))); if (!w) return 'Goes right beside the water'; } if (BUILD[id].shore && this.dockTurn(x, y, n) < 0) return 'Goes right beside the water'; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { if (!this.map.testBounds(x + i, y + j)) continue; const q = (y + j) * this.size + x + i; if (this.hill[q] > 0) return 'Too steep. Bulldoze the hill first'; if (this.rampLow(q)) return 'A motorway comes down here'; if (this.rounds.get(q) === 3) return 'There\'s a roundabout here'; if (this.deck.has(q) && this.tooTall(id)) return 'Too tall to go under the motorway'; } return ''; }
   /** can this go here, and for how much, without building it */
   check(id, x, y) {
     const b = BUILD[id];
@@ -249,16 +256,17 @@ export class City {
     }
     return cost > this.funds ? { ok: false, cost, why: 'Not enough money' } : { ok: true, cost };
   }
-  place(id, x, y, free = false) {
+  place(id, x, y, free = false, turn) {
     if (id === 'busroute') return { ok: false, cost: 0 };
     if (id === 'bulldozer') return this.doze(x, y);
     if (id === 'metro') return this.addMetro(x, y, free); if (/^(roundabout|miniround)$/.test(id)) return this.addRound(id, x, y, free); if (id === 'park' && canClear(this.value(x, y)) && !this.cant(id, x, y)) { if (!free && this.funds < 11) return { ok: false, why: 'Not enough money', cost: 11 }; if (!free) this.sim.budget.spend(1); this.map.setTile(x, y, Tile.DIRT, 0); }
-    return this.build(id, x, y, free);
+    return this.build(id, x, y, free, turn);
   }
   /** knock down whatever is here */
   doze(x, y, free = false) {
     const v = this.value(x, y), z = this.zoneAt(x, y), q = y * this.size + x; if (v < 0) return { ok: false, cost: 0 };
     if (this.dozeDeck(q)) { if (!free) this.sim.budget.spend(1); return { ok: true, cost: 1 }; } // the motorway first, then what is under it
+    if (this.dozeBridge(q)) { if (!free) this.sim.budget.spend(1); return { ok: true, cost: 1 }; }
     if (this.dozeRound(q)) { if (!free) this.sim.budget.spend(1); return { ok: true, cost: 1 }; }
     if (this.hill[q] > 0) { if (!free && this.funds < FLATTEN) return { ok: false, why: 'Not enough money', cost: FLATTEN }; this.hill[q] = 0; this.flat.add(q); this.landVersion = (this.landVersion || 0) + 1; this.map.setTile(x, y, Tile.DIRT, 0); if (!free) this.sim.budget.spend(FLATTEN); return { ok: true, cost: FLATTEN }; }
     if (v <= Tile.WATER_HIGH || v === Tile.RADTILE) return { ok: false, cost: 0 };
@@ -276,10 +284,10 @@ export class City {
   mend(x, y) { for (const id of ['road']) { const t = this.tools[id]; t.clear(); t.checkZoneConnections(x, y); t._worldEffects.apply(); t.clear(); } }
 
   /** where a road, railway or power line from a to b would go */
-  plan(id, ax, ay, bx, by) { if (id === 'motorway') return this.planMotorway(ax, ay, bx, by); if (id === 'metroline') return this.planMetro(ax, ay, bx, by); return route(this, id, ax, ay, bx, by); }
+  plan(id, ax, ay, bx, by) { if (id === 'motorway') return this.planMotorway(ax, ay, bx, by); if (id === 'metroline') return this.planMetro(ax, ay, bx, by); if (id === 'pipe') return this.planPipe(ax, ay, bx, by); if (STYLES[id]) return this.planBridge(id, ax, ay, bx, by); return route(this, id, ax, ay, bx, by); }
   /** build a planned line, tile by tile */
   line(id, tiles, free = false) {
-    if (id === 'motorway') return this.buildMotorway(tiles, free); if (id === 'metroline') return this.buildMetro(tiles, free);
+    if (id === 'motorway') return this.buildMotorway(tiles, free); if (id === 'metroline') return this.buildMetro(tiles, free); if (id === 'pipe') return this.buildPipe(tiles, free); if (STYLES[id]) return this.buildBridge(id, tiles, free);
     let cost = 0, built = 0, why = '';
     for (let i = 0; i < tiles.length; i++) {
       const t = tiles[i], q = tiles[i - 1] || tiles[i + 1]; if (t.have) continue;
@@ -342,7 +350,7 @@ export class City {
     this.say(Messages.MONSTER_SIGHTED, from); return from;
   }
   earthquake(to, k = 2) {
-    const zs = this.zones(); if (!zs.length && !to) return null; const c = to ? { cx: to.x, cy: to.y } : pick(zs), R = 14 + k * 6, M = k / 2; let hit = 0; for (const i of [...this.deck.keys()]) if (Math.hypot(i % this.size - c.cx, ((i / this.size) | 0) - c.cy) < R && Math.random() < 0.05 * M) this.breakDeck(i);
+    const zs = this.zones(); if (!zs.length && !to) return null; const c = to ? { cx: to.x, cy: to.y } : pick(zs), R = 14 + k * 6, M = k / 2; let hit = 0; for (const i of [...this.deck.keys()]) if (Math.hypot(i % this.size - c.cx, ((i / this.size) | 0) - c.cy) < R && Math.random() < 0.05 * M) this.breakDeck(i); for (const i of [...this.pipes.keys()]) if (Math.hypot(i % this.size - c.cx, ((i / this.size) | 0) - c.cy) < R && Math.random() < 0.03 * M) this.breakPipe(i);
     const list = this.tilesWhere((v, x, y) => v >= Tile.TREEBASE && v <= Tile.LASTZONE && !isWet(v) && v !== Tile.RADTILE && Math.hypot(x - c.cx, y - c.cy) < R);
     for (const t of list) { const b = this.map.getTileValue(t.x, t.y) >= Tile.ROADBASE; if (Math.random() < (b ? 0.06 : 0.03) * M && !this.map.getTile(t.x, t.y).isZone()) { this.map.setTo(t.x, t.y, Math.random() < 0.18 ? ZoneUtils.randomFire() : ZoneUtils.randomRubble()); hit++; } }
     for (const z of zs) if (Math.hypot(z.cx - c.cx, z.cy - c.cy) < R && Math.random() < 0.09 * M) this.collapse(z);
@@ -394,7 +402,7 @@ export class City {
     const spots = []; for (let y = 1; y < this.size - b.size; y++) for (let x = 1; x < this.size - b.size; x++) {
       const d = Math.hypot(x - cx, y - cy); if (d > 40) continue; let ok = true, near = 9;
       for (let j = 0; j < b.size && ok; j++) for (let i = 0; i < b.size && ok; i++) { const v = this.map.getTileValue(x + i, y + j); ok = !this.blocked((y + j) * this.size + x + i) && (v === Tile.DIRT || (v !== Tile.RADTILE && ZoneUtils.canBulldoze(v))); }
-      if (!ok || b.shore && this.cant(id, x, y)) continue;
+      if (!ok || (b.shore || b.nearWater) && this.cant(id, x, y)) continue;
       for (let k = -1; k <= b.size; k++) for (const [a, c] of [[x + k, y - 1], [x + k, y + b.size], [x - 1, y + k], [x + b.size, y + k]]) { const v = this.value(a, c); if (v >= Tile.ROADBASE && v <= Tile.LASTROAD) near = Math.min(near, 0); else if (v >= Tile.RESBASE) near = Math.min(near, 2); }
       spots.push({ x, y, s: d + near * 3 });
     }
@@ -414,18 +422,18 @@ export class City {
   save() {
     const d = {}; this.sim.save(d); delete d.tileValue; d.map = pack(d.map);
     // the counts of what is on the map are worked out again after loading; the graphs keep their last ten years
-    d.v = 1; d.name = this.name; d.difficulty = this.difficulty; d.size = this.size;
+    d.v = 1; if (this.read && this.read.size) d.read = [...this.read]; d.name = this.name; d.difficulty = this.difficulty; d.size = this.size;
     d.extras = [...this.extras].map(([i, m]) => [i, m.t, Math.round(m.o * 100) / 100]); d.stops = [...this.stops]; d.routes = this.routes.map(({ id, name, colour, stops }) => ({ id, name, colour, stops })); d.world = this.world; if (this.flat.size) d.flat = [...this.flat]; this.saveLayers(d); this.saveCrews(d); return d;
   }
   static load(d) {
     if (!d || d.v !== 1 || !d.map) throw new Error('Not an Optimum Sim city'); d = JSON.parse(JSON.stringify(d)); if (!Number.isInteger(d.size) || d.size < 64 || d.size > BIGGEST || d.size % 8) throw new Error('This city is damaged');
     const map = new GameMap(d.size, d.size); Micro.MAP_WIDTH = Micro.MAP_HEIGHT = d.size; const raw = unpack(d.map); if (raw.length !== d.size * d.size) throw new Error('This city is damaged');
     d.map = raw; d.tileValue = raw.map(v => v & Tile.BIT_MASK); map.load(d); map.isIsland = false;
-    const c = new City(map, d.difficulty, d); map.load(d); // starting up lets the city grow a step: put it back exactly as it was
+    const c = new City(map, d.difficulty, d); c.newToWater = !Array.isArray(d.pipes); c.read = new Set((Array.isArray(d.read) ? d.read : []).filter(k => typeof k === 'string').slice(0, 40)); map.load(d); // starting up lets the city grow a step: put it back exactly as it was
     c.name = d.name || 'My city'; c.checkRoutes(); c.powerNow(); c.nets = null; c.watch(true); c.inbox = []; return c;
   }
 }
-Object.assign(City.prototype, layers, crews, disasters);
+Object.assign(City.prototype, layers, crews, disasters, water, bridges);
 const FLATTEN = 25, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const isEmptyZone = (v) => v === Tile.FREEZ || v === Tile.COMCLR || v === Tile.INDCLR;
 const SIZES = Object.fromEntries(Object.entries(SIZED).map(([n, v]) => [v, +n]));

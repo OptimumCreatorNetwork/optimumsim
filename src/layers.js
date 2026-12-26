@@ -11,27 +11,29 @@ const ROAD = (v) => own.road(ZoneUtils.normalizeRoad(v));
 /** how high the road is, p of the way (0 to 1) along ramp square r */
 export const rampAt = (r, p) => { const t = Math.max(0, Math.min(1, (r - 1 + p) / RAMP)); return DECK * t * t * (3 - 2 * t); };
 /** too tall to have a road over them */
-const TALL = new Set(['pub', 'museum', 'library', 'retailpark', 'station', 'police', 'fire', 'hospital', 'school', 'tower', 'skyscraper', 'office', 'hotel', 'flats', 'wind', 'watertower', 'university', 'townhall', 'church', 'cinema', 'takeaway', 'themepark', 'stadium', 'coal', 'nuclear', 'port', 'airport', 'riverside', 'business', 'arena', 'bighospital', 'carfactory', 'intairport', 'botanical', 'multistorey', 'dock', 'cruise']);
+const TALL = new Set(['pub', 'museum', 'library', 'retailpark', 'station', 'police', 'fire', 'hospital', 'school', 'tower', 'skyscraper', 'office', 'hotel', 'flats', 'wind', 'watertower', 'university', 'townhall', 'church', 'cinema', 'takeaway', 'themepark', 'stadium', 'coal', 'nuclear', 'port', 'airport', 'riverside', 'business', 'arena', 'bighospital', 'carfactory', 'intairport', 'botanical', 'multistorey', 'dock', 'cruise', 'palace', 'cathedral', 'castle', 'parliament', 'grandmuseum', 'observatory', 'monument', 'ruins']);
 
 export const layers = {
   startLayers(saved) {
     const N = this.size * this.size, ok = (i) => Number.isInteger(i) && i >= 0 && i < N, list = (a) => Array.isArray(a) ? a : [];
-    this.deck = new Map(); this.tubes = new Map(); this.metros = new Set(); this.rounds = new Map(); this.layerVersion = 1; if (!saved) return;
+    this.deck = new Map(); this.tubes = new Map(); this.metros = new Set(); this.rounds = new Map(); this.pipes = new Map(); this.bridges = new Map(); this.turns = new Map(); this.thirsty = new Set(); this.waterInfo = { need: 0, give: 0, short: false, wet: new Set() }; this.layerVersion = 1; if (!saved) return;
     for (const m of list(saved.deck)) if (Array.isArray(m) && ok(m[0])) this.deck.set(m[0], { l: m[1] & 15, r: Math.max(0, Math.min(RAMP, m[2] | 0)), d: m[3] & 3 });
     for (const m of list(saved.tubes)) if (Array.isArray(m) && ok(m[0])) this.tubes.set(m[0], m[1] & 15);
+    for (const m of list(saved.pipes)) if (Array.isArray(m) && ok(m[0])) this.pipes.set(m[0], m[1] & 15); for (const m of list(saved.turns)) if (Array.isArray(m) && ok(m[0])) this.turns.set(m[0], m[1] & 3);
+    for (const m of list(saved.bridges)) if (Array.isArray(m) && ok(m[0]) && m[1] >= 1 && m[1] <= 3 && m[4] > 0 && m[4] <= 256 && m[3] >= 0 && m[3] < m[4]) this.bridges.set(m[0], { s: m[1] | 0, a: m[2] & 1, k: m[3] | 0, n: m[4] | 0 });
     for (const m of list(saved.rounds)) if (Array.isArray(m) && ok(m[0])) this.rounds.set(m[0], m[1] === 3 ? 3 : 1);
     for (const i of list(saved.metros)) if (ok(i)) this.metros.add(i);
   },
-  saveLayers(d) { if (this.deck.size) d.deck = [...this.deck].map(([i, t]) => [i, t.l, t.r, t.d]); if (this.tubes.size) d.tubes = [...this.tubes]; if (this.metros.size) d.metros = [...this.metros]; if (this.rounds.size) d.rounds = [...this.rounds]; },
-  layersCopy() { return { deck: new Map([...this.deck].map(([i, t]) => [i, { ...t }])), tubes: new Map(this.tubes), metros: new Set(this.metros), rounds: new Map(this.rounds), v: this.layerVersion }; },
-  layersBack(c) { this.deck = new Map([...c.deck].map(([i, t]) => [i, { ...t }])); this.tubes = new Map(c.tubes); this.metros = new Set(c.metros); this.rounds = new Map(c.rounds); this.changed(); },
+  saveLayers(d) { if (this.deck.size) d.deck = [...this.deck].map(([i, t]) => [i, t.l, t.r, t.d]); if (this.tubes.size) d.tubes = [...this.tubes]; if (this.metros.size) d.metros = [...this.metros]; if (this.rounds.size) d.rounds = [...this.rounds]; d.pipes = [...this.pipes]; if (this.turns.size) d.turns = [...this.turns]; if (this.bridges.size) d.bridges = [...this.bridges].map(([i, b]) => [i, b.s, b.a, b.k, b.n]); },
+  layersCopy() { return { deck: new Map([...this.deck].map(([i, t]) => [i, { ...t }])), tubes: new Map(this.tubes), metros: new Set(this.metros), rounds: new Map(this.rounds), pipes: new Map(this.pipes), turns: new Map(this.turns), bridges: new Map(this.bridges), v: this.layerVersion }; },
+  layersBack(c) { this.deck = new Map([...c.deck].map(([i, t]) => [i, { ...t }])); this.tubes = new Map(c.tubes); this.metros = new Set(c.metros); this.rounds = new Map(c.rounds); this.pipes = new Map(c.pipes); this.turns = new Map(c.turns); this.bridges = new Map(c.bridges); this.changed(); },
   changed() { this.layerVersion++; this.nets = null; },
   step(i, d) { const S = this.size, x = i % S + DX[d], y = ((i / S) | 0) + DY[d]; return x < 0 || y < 0 || x >= S || y >= S ? -1 : y * S + x; },
   /** the bottom of a ramp needs the ground to itself */
   rampLow(i) { const t = this.deck.get(i); return !!t && t.r > 0 && t.r < RAMP; },
   /** can a motorway pass over this square */
   under(i) {
-    if (this.hill[i]) return false; const t = this.deck.get(i); if (t && t.r) return false; const v = this.map.data[i].getValue(); if (v < Tile.RESBASE) return true;
+    if (this.hill[i] || this.bridges.has(i) && this.bridges.get(i).s === 3) return false; const t = this.deck.get(i); if (t && t.r) return false; const v = this.map.data[i].getValue(); if (v < Tile.RESBASE) return true;
     const S = this.size, z = this.zoneAt(i % S, (i / S) | 0); if (!z) return true; const d = this.whatIs(z); return !TALL.has(d.kind) && !(d.level > 2 && d.kind !== 'industrial');
   },
   tooTall(id) { return TALL.has(id); },
@@ -125,6 +127,7 @@ export const layers = {
   /** stations and exits whose road has gone */
   tidyLayers() {
     for (const [c, k] of this.rounds) { const v = this.map.data[c].getValue(), S = this.size; if (k === 1 ? ROAD(v) < 0 && !this.damage.has(c) : v >= Tile.ROADBASE || RING.filter(([a, b]) => ROAD(this.map.data[c + b * S + a].getValue()) >= 0).length < 2 && !this.damage.size) { this.rounds.delete(c); this.changed(); } } let n = 0; for (const i of this.metros) if (ROAD(this.map.data[i].getValue()) < 0) { this.metros.delete(i); n++; } if (n) { this.changed(); this.inbox.push({ text: n > 1 ? n + ' metro stations lost their road and closed' : 'A metro station lost its road and closed', cls: 'bad' }); } else this.nets = null; },
+  tidyTurns() { for (const i of this.turns.keys()) if (!this.map.data[i].isZone() && !(this.damage.has(i) && this.damage.get(i).zone)) this.turns.delete(i); },
   relief(map) { const S = this.size, ease = (i, r, k) => { const x = i % S, y = (i / S) | 0; for (let b = Math.max(0, y - r); b <= Math.min(S - 1, y + r); b += 2) for (let a = Math.max(0, x - r); a <= Math.min(S - 1, x + r); a += 2) { const v = map.worldGet(a, b); if (v) map.worldSet(a, b, Math.max(0, Math.round(v * (1 - k)))); } }; for (const n of this.joined().roads) if (n.ends.length > 1) n.tiles.forEach((i, q) => { if (q % 2 === 0) ease(i, 3, 0.1); }); for (const i of this.joined().on) ease(i, 7, 0.35); for (const c of this.joined().whole) ease(c, this.rounds.get(c) === 3 ? 5 : 3, 0.25); },
   isWetAt(i) { return isWet(this.map.data[i].getValue()); },
 };

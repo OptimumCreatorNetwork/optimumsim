@@ -123,7 +123,7 @@ export const Industrial = {
         // Thus, there's approximately a 2.9% chance that the value will be in the range, and we *might* grow.
         // This has the nice effect of not preventing an individual unit from growing even if overall demand has collapsed
         // (the business itself might still be growing.
-        if (zoneScore > -350 && (zoneScore - 26380) > math.getRandom16Signed()) {
+        if (!(simData.isDry && simData.isDry(x, y)) /* Optimum Sim: no water, no growth */ && zoneScore > -350 && (zoneScore - 26380) > math.getRandom16Signed()) {
             Industrial.growZone(map, x, y, simData.blockMaps, population, math.getRandom16() & 1, zonePower);
             return;
         }

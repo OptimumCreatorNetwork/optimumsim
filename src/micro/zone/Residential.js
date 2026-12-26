@@ -267,7 +267,7 @@ export const Residential = {
             // 81.8% of them are above -20880, so nearly 82% of the time, we will never take this branch.
             // Thus, there's approximately a 9% chance that the value will be in the range, and we *might* grow.
             //if (trafficOK && (zoneScore > -350) && ((zoneScore - 26380) > math.getRandom16Signed())) {
-            if (zoneScore > -350 && (zoneScore - 26380) > math.getRandom16Signed()) {
+            if (!(simData.isDry && simData.isDry(x, y)) /* Optimum Sim: no water, no growth */ && zoneScore > -350 && (zoneScore - 26380) > math.getRandom16Signed()) {
                 // If this zone is empty, and residential demand is strong, we might make a hospital
                 // no more auto hospital !!!!
                 /*if (population === 0 && math.getChance(3)) {

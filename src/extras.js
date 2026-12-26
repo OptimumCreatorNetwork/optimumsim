@@ -45,7 +45,7 @@ export const EXTRAS = {
 
   wind: { name: 'Wind turbines', cost: 900, tile: CIVIC, power: 160, upkeep: 15, noRoad: true, help: 'Clean power for about 15 buildings.' },
   solar: { name: 'Solar farm', cost: 1600, tile: CIVIC, power: 260, upkeep: 10, noRoad: true, help: 'Quiet, clean power for about 25 buildings.' },
-  watertower: { name: 'Water tower', cost: 600, tile: CIVIC, health: 10, upkeep: 15, noRoad: true, help: 'Clean water keeps people healthy.' },
+  watertower: { name: 'Water tower', cost: 600, tile: CIVIC, health: 4, water: 360, noPower: true, upkeep: 15, noRoad: true, help: 'Goes anywhere. Gives water to about 40 buildings through pipes.' },
   recycling: { name: 'Recycling centre', cost: 1200, tile: CIVIC, upkeep: 50, fx: { r: 11, pollution: -45 }, help: 'Cuts pollution in a wide area.' },
 
   busdepot: { name: 'Bus depot', cost: 1000, tile: CIVIC, upkeep: 40, help: 'Puts one more bus on every route.' },
@@ -74,5 +74,14 @@ export const EXTRAS = {
   busstation: { name: 'Bus station', cost: 2600, size: 5, happy: 1.5, upkeep: 70, fx: { r: 10, land: 10, traffic: -50 }, help: 'Buses drive in, wait at a bay and set off again. Adds two buses to every route. 5 by 5.' },
   dock: { name: 'Container port', cost: 18000, size: 8, sim: 'work', jobs: 60, seaport: true, shore: true, upkeep: 280, fx: { r: 9, pollution: 20 }, help: 'Goes beside water. Ships come in and cranes unload them. Factories keep growing, and more lorries go out. 8 by 8.' },
   cruise: { name: 'Cruise terminal', cost: 12000, size: 6, sim: 'shops', jobs: 22, happy: 4, shore: true, upkeep: 200, fx: { r: 9, land: 28 }, help: 'Goes beside water. Cruise ships bring visitors who spend money. 6 by 6.' },
+  pump: { name: 'Water pump', cost: 500, size: 2, water: 1080, nearWater: true, upkeep: 25, noRoad: true, help: 'Goes beside a river, a lake or the sea. Needs power. Gives water to about 120 buildings through pipes. 2 by 2.' },
+  palace: { name: 'Palace', cost: 30000, size: 8, sim: 'shops', jobs: 20, happy: 8, upkeep: 260, fx: { r: 14, land: 60 }, help: 'Gates, a courtyard and formal gardens. Visitors come from all over. 8 by 8.' },
+  castle: { name: 'Castle', cost: 16000, size: 6, sim: 'shops', jobs: 10, happy: 5, edu: 5, upkeep: 140, fx: { r: 11, land: 40 }, help: 'Walls, towers and a moat. 6 by 6.' },
+  cathedral: { name: 'Cathedral', cost: 12000, size: 5, happy: 5, upkeep: 110, fx: { r: 11, land: 42 }, help: 'Twin towers, a rose window and a square in front. 5 by 5.' },
+  parliament: { name: 'Parliament', cost: 22000, size: 6, sim: 'shops', jobs: 30, happy: 5, upkeep: 220, fx: { r: 12, land: 45, crime: -30 }, help: 'With a tall clock tower. 6 by 6.' },
+  grandmuseum: { name: 'Grand museum', cost: 10000, size: 5, sim: 'shops', jobs: 9, happy: 3, edu: 25, upkeep: 130, fx: { r: 10, land: 34 }, help: 'Wide steps, tall columns and a glass roof. 5 by 5.' },
+  ruins: { name: 'Ancient ruins', cost: 7000, size: 6, happy: 4, edu: 8, upkeep: 40, noPower: true, fx: { r: 11, land: 38 }, help: 'A broken temple and an old theatre. Needs no power or water. 6 by 6.' },
+  observatory: { name: 'Observatory', cost: 6500, size: 4, happy: 2, edu: 20, upkeep: 80, fx: { r: 9, land: 24 }, help: 'A dome with a big telescope. 4 by 4.' },
+  monument: { name: 'Monument', cost: 2500, happy: 2, upkeep: 10, noPower: true, noRoad: true, tile: CIVIC, fx: { r: 9, land: 30 }, help: 'A tall column in a square. Doesn\'t need power or water.' },
 };
-for (const e of Object.values(EXTRAS)) { e.size = e.size || 3; e.extra = true; if (!e.tile) e.tile = SIZED[e.size]; }
+for (const e of Object.values(EXTRAS)) { e.size = e.size || 3; e.extra = true; if (!e.tile) e.tile = e.size === 4 ? BIG : SIZED[e.size]; }

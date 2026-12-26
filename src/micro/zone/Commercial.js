@@ -118,7 +118,7 @@ export const Commercial = {
             // Thus, there's approximately a 3% chance that the value will be in the range, and we *might* grow.
             // This has the nice effect of not preventing an individual unit from growing even if overall demand has collapsed
             // (the business itself might still be growing.
-            if (zonePower && zoneScore > -350 && (zoneScore - 26380) > math.getRandom16Signed()) {
+            if (!(simData.isDry && simData.isDry(x, y)) /* Optimum Sim: no water, no growth */ && zonePower && zoneScore > -350 && (zoneScore - 26380) > math.getRandom16Signed()) {
                 lpValue = ZoneUtils.getLandPollutionValue(simData.blockMaps, x, y);
                 Commercial.growZone(map, x, y, simData.blockMaps, population, lpValue, zonePower);
                 return;

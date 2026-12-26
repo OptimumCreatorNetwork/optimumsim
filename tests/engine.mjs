@@ -2,6 +2,8 @@
 import { EXTRAS } from '../src/extras.js';
 import { City, newMap, BUILD, Tile, isWet, isWater } from '../src/city.js';
 import { ZoneUtils } from '../src/micro/Tile.js';
+// these tests are about everything else, so nobody goes thirsty (water has its own in new.mjs)
+export const needsWater = City.prototype.needsWater; City.prototype.needsWater = () => false;
 let bad = 0; const check = (name, ok, more = '') => { if (!ok) bad++; console.log((ok ? 'ok   ' : 'FAIL ') + name + (more ? ': ' + more : '')); };
 const rnd = (n) => Math.floor(Math.random() * n);
 
@@ -58,7 +60,7 @@ if (process.argv[1].endsWith('engine.mjs')) {
   const s = JSON.stringify(c.save()), d = City.load(JSON.parse(s)); let same = 0; for (let i = 0; i < 16384; i++) if (c.map.data[i].getValue() !== d.map.data[i].getValue()) same++; same = same === 0;
   check('save and load gives the same city', same && d.funds === c.funds && d.info.date === c.info.date, (s.length / 1024).toFixed(0) + ' KB'); const pop = d.info.pop; d.tick(16 * 48); check('a loaded city carries on', d.info.pop > pop * 0.7, `${pop} → ${d.info.pop}`);
   // the added buildings: every one can be built, is told apart from its plain cousin, holds people or jobs, and is saved
-  { const x = City.load(JSON.parse(s)); x.addFunds(5e6); const ids = Object.keys(EXTRAS).filter(i => !EXTRAS[i].shore); let built = 0, named = 0; for (const id of ids) { const n = x.zones().length, at = x.gift(id); if (at && x.zones().length === n + 1) built++; const z = at && x.zones().find(z => z.extra === id); if (z && x.zoneAt(z.cx, z.cy).size === EXTRAS[id].size) named++; }
+  { const x = City.load(JSON.parse(s)); x.addFunds(5e6); const ids = Object.keys(EXTRAS).filter(i => !EXTRAS[i].shore && !EXTRAS[i].nearWater); let built = 0, named = 0; for (const id of ids) { const n = x.zones().length, at = x.gift(id); if (at && x.zones().length === n + 1) built++; const z = at && x.zones().find(z => z.extra === id); if (z && x.zoneAt(z.cx, z.cy).size === EXTRAS[id].size) named++; }
     x.tick(16 * 48 * 3); const y = City.load(JSON.parse(JSON.stringify(x.save()))), left = x.zones().filter(z => z.extra).length; check('all ' + ids.length + ' new buildings', built === ids.length && named === ids.length && left > ids.length - 4, `${built} built, ${named} right, ${left} standing 3 years on, people ${c.info.pop} → ${x.info.pop}, costs a year ${JSON.stringify(x.lastExtra)}`); check('they are saved', JSON.stringify([...x.extras.keys()].sort()) === JSON.stringify([...y.extras.keys()].sort())); let e2 = ''; try { x.tick(16 * 48 * 20); } catch (q) { e2 = q.stack; } check('and go on working', !e2, e2); }
   // a line that only passes near homes gives them power; far ones stay dark
   { let q; do { q = new City(newMap(), 0); } while (q.tilesWhere((v, x, y) => x >= 40 && x < 80 && y >= 40 && y < 70 && isWater(v)).length); for (let y = 40; y < 70; y++) for (let x = 40; x < 80; x++) { q.map.setTile(x, y, Tile.DIRT, 0); q.hill[y * 128 + x] = 0; } q.addFunds(1e6); q.place('coal', 40, 50); q.line('wire', q.plan('wire', 44, 51, 70, 51).tiles); const put = [[50, 46], [50, 45 - 4], [56, 54], [62, 52], [66, 56]]; for (const [x, y] of put) q.place('residential', x, y); q.tick(200); const p = put.map(([x, y]) => q.zoneAt(x + 1, y + 1).powered); check('power reaches buildings up to two squares from a line', p.join() === 'true,false,true,true,false', p.join()); }
